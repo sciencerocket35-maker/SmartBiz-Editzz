@@ -230,7 +230,14 @@ data class PdfTextAnnotation(
     val isBold: Boolean = false,
     val isItalic: Boolean = false,
     val isUnderline: Boolean = false,
-    val alignment: EditorAlign = EditorAlign.LEFT
+    val alignment: EditorAlign = EditorAlign.LEFT,
+    val origText: String? = null,
+    val origFontKey: String? = null,
+    val origFontSizePt: Float? = null,
+    val origTextColorArgb: Long? = null,
+    val origIsBold: Boolean? = null,
+    val origIsItalic: Boolean? = null,
+    val origIsUnderline: Boolean? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -250,6 +257,13 @@ data class PdfTextAnnotation(
         put("i", isItalic)
         put("u", isUnderline)
         put("align", alignment.key)
+        origText?.let { put("oText", it) }
+        origFontKey?.let { put("oFont", it) }
+        origFontSizePt?.let { put("oFs", it.toDouble()) }
+        origTextColorArgb?.let { put("oC", it) }
+        origIsBold?.let { put("oB", it) }
+        origIsItalic?.let { put("oI", it) }
+        origIsUnderline?.let { put("oU", it) }
     }
 
     companion object {
@@ -270,7 +284,14 @@ data class PdfTextAnnotation(
             isBold = obj.optBoolean("b", false),
             isItalic = obj.optBoolean("i", false),
             isUnderline = obj.optBoolean("u", false),
-            alignment = EditorAlign.fromKey(obj.optString("align", "left"))
+            alignment = EditorAlign.fromKey(obj.optString("align", "left")),
+            origText = if (obj.has("oText")) obj.optString("oText") else null,
+            origFontKey = if (obj.has("oFont")) obj.optString("oFont") else null,
+            origFontSizePt = if (obj.has("oFs")) obj.optDouble("oFs").toFloat() else null,
+            origTextColorArgb = if (obj.has("oC")) obj.optLong("oC") else null,
+            origIsBold = if (obj.has("oB")) obj.optBoolean("oB") else null,
+            origIsItalic = if (obj.has("oI")) obj.optBoolean("oI") else null,
+            origIsUnderline = if (obj.has("oU")) obj.optBoolean("oU") else null
         )
     }
 }

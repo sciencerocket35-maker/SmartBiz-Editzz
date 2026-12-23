@@ -726,7 +726,16 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectDocument(document: DocumentEntity, openInPdfMode: Boolean = false) {
-        val loadedFormat = DocumentFormatState.fromJsonString(document.formatJson)
+        val rawFormat = DocumentFormatState.fromJsonString(document.formatJson)
+        val healedAnns = rawFormat.pdfAnnotations
+            .filter { !it.isReplace || PdfProLogic.isReplaceAnnotationModified(it) }
+            .map { ann ->
+                val bgAlpha = (ann.backgroundColorArgb ushr 24) and 0xFFL
+                if (ann.isReplace && bgAlpha == 0L) ann.copy(backgroundColorArgb = 0xFFFFFFFFL) else ann
+            }
+        val loadedFormat = if (healedAnns.size != rawFormat.pdfAnnotations.size || healedAnns != rawFormat.pdfAnnotations) {
+            rawFormat.copy(pdfAnnotations = healedAnns)
+        } else rawFormat
         val hasRealPdf = !document.sourceFilePath.isNullOrBlank() && File(document.sourceFilePath).exists()
 
         _selectedDocument.value = document
@@ -1048,12 +1057,31 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
         _activePdfTool.value = tool
     }
 
+    private fun cleanupUntouchedReplaceAnnotations(keepId: String? = null) {
+        val cur = _formatState.value
+        val pruned = cur.pdfAnnotations.filter { ann ->
+            !ann.isReplace || ann.id == keepId || PdfProLogic.isReplaceAnnotationModified(ann)
+        }
+        if (pruned.size != cur.pdfAnnotations.size) {
+            _formatState.value = cur.copy(pdfAnnotations = pruned)
+        }
+    }
+
+    private fun sanitizedFormatForExport(keepUntouched: Boolean = false): DocumentFormatState {
+        val cur = _formatState.value
+        if (keepUntouched) return cur
+        val cleaned = cur.pdfAnnotations.filter { !it.isReplace || PdfProLogic.isReplaceAnnotationModified(it) }
+        return if (cleaned.size != cur.pdfAnnotations.size) cur.copy(pdfAnnotations = cleaned) else cur
+    }
+
     fun setCurrentPdfPage(pageIndex: Int) {
+        cleanupUntouchedReplaceAnnotations(keepId = null)
         _currentPdfPage.value = pageIndex.coerceAtLeast(0)
         _selectedAnnotationId.value = null
     }
 
     fun selectAnnotation(id: String?) {
+        cleanupUntouchedReplaceAnnotations(keepId = id)
         _selectedAnnotationId.value = id
     }
 
@@ -1142,6 +1170,7 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openOrCreateReplaceAnnotation(line: PdfDetectedLine, pageUid: String): PdfTextAnnotation {
+        cleanupUntouchedReplaceAnnotations(keepId = null)
         val cur = _formatState.value
         val existing = cur.pdfAnnotations.firstOrNull { ann ->
             ann.isReplace &&
@@ -1153,6 +1182,9 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
             _selectedAnnotationId.value = existing.id
             return existing
         }
+        val initialSize = line.fontSizePt.coerceIn(7f, 44f)
+        val safeBg = if (((line.sampledBgArgb ushr 24) and 0xFFL) > 0L) line.sampledBgArgb else 0xFFFFFFFFL
+        val safeInk = if (((line.sampledInkArgb ushr 24) and 0xFFL) > 0L) line.sampledInkArgb else 0xFF14181FL
         val newAnn = PdfTextAnnotation(
             id = UUID.randomUUID().toString(),
             pageIndex = _currentPdfPage.value,
@@ -1164,15 +1196,22 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
             heightFraction = line.heightFraction.coerceAtLeast(0.018f),
             text = line.text,
             fontKey = cur.fontKey,
-            fontSizePt = line.fontSizePt.coerceIn(7f, 44f),
-            textColorArgb = 0xFF14181FL,
-            backgroundColorArgb = line.sampledBgArgb,
+            fontSizePt = initialSize,
+            textColorArgb = safeInk,
+            backgroundColorArgb = safeBg,
             isBold = line.isBold,
             isItalic = line.isItalic,
             isUnderline = false,
-            alignment = EditorAlign.LEFT
+            alignment = EditorAlign.LEFT,
+            origText = line.text,
+            origFontKey = cur.fontKey,
+            origFontSizePt = initialSize,
+            origTextColorArgb = safeInk,
+            origIsBold = line.isBold,
+            origIsItalic = line.isItalic,
+            origIsUnderline = false
         )
-        updateFormatAndRecord(cur.copy(pdfAnnotations = cur.pdfAnnotations + newAnn))
+        _formatState.value = cur.copy(pdfAnnotations = cur.pdfAnnotations + newAnn)
         _selectedAnnotationId.value = newAnn.id
         return newAnn
     }
@@ -1505,6 +1544,9 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
             if (existingIdx >= 0) {
                 nextAnns[existingIdx] = nextAnns[existingIdx].copy(text = replaced)
             } else {
+                val initialSize = m.line.fontSizePt.coerceIn(7f, 44f)
+                val safeBg = if (((m.line.sampledBgArgb ushr 24) and 0xFFL) > 0L) m.line.sampledBgArgb else 0xFFFFFFFFL
+                val safeInk = if (((m.line.sampledInkArgb ushr 24) and 0xFFL) > 0L) m.line.sampledInkArgb else 0xFF14181FL
                 nextAnns.add(
                     PdfTextAnnotation(
                         id = UUID.randomUUID().toString(),
@@ -1517,11 +1559,18 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
                         heightFraction = m.line.heightFraction.coerceAtLeast(0.018f),
                         text = replaced,
                         fontKey = cur.fontKey,
-                        fontSizePt = m.line.fontSizePt.coerceIn(7f, 44f),
-                        textColorArgb = 0xFF14181FL,
-                        backgroundColorArgb = m.line.sampledBgArgb,
+                        fontSizePt = initialSize,
+                        textColorArgb = safeInk,
+                        backgroundColorArgb = safeBg,
                         isBold = m.line.isBold,
-                        isItalic = m.line.isItalic
+                        isItalic = m.line.isItalic,
+                        origText = m.line.text,
+                        origFontKey = cur.fontKey,
+                        origFontSizePt = initialSize,
+                        origTextColorArgb = safeInk,
+                        origIsBold = m.line.isBold,
+                        origIsItalic = m.line.isItalic,
+                        origIsUnderline = false
                     )
                 )
             }
@@ -1601,12 +1650,13 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val cleanTitle = _editorTitle.value.trim().ifEmpty { doc.fileName }
             val currentText = _editorValue.value.text
+            val cleanFormat = sanitizedFormatForExport()
             val updatedDoc = doc.copy(
                 fileName = cleanTitle,
                 textContent = currentText,
                 fileSize = maxOf(doc.fileSize, currentText.toByteArray(Charsets.UTF_8).size.toLong()),
                 lastModified = System.currentTimeMillis(),
-                formatJson = _formatState.value.toJsonString()
+                formatJson = cleanFormat.toJsonString()
             )
             repository.updateDocument(updatedDoc)
             _selectedDocument.value = updatedDoc
@@ -1620,13 +1670,14 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
     fun downloadDirectly(context: Context, exportFormat: ExportFormat) {
         val doc = _selectedDocument.value ?: return
         viewModelScope.launch {
+            cleanupUntouchedReplaceAnnotations(keepId = null)
             saveDocumentChanges(silent = true)
             _isExporting.value = true
             val result = DocumentExportManager.saveDirectlyToDownloads(
                 context = context,
                 rawFileName = _editorTitle.value.ifBlank { doc.fileName },
                 text = _editorValue.value.text,
-                formatState = _formatState.value,
+                formatState = sanitizedFormatForExport(),
                 sourcePdfPath = doc.sourceFilePath,
                 exportFormat = exportFormat,
                 preferOriginalPdfCanvas = _editorMode.value == EditorMode.PDF_CANVAS
@@ -1645,6 +1696,7 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
     fun exportToSelectedUri(context: Context, targetUri: Uri, exportFormat: ExportFormat) {
         val doc = _selectedDocument.value ?: return
         viewModelScope.launch {
+            cleanupUntouchedReplaceAnnotations(keepId = null)
             saveDocumentChanges(silent = true)
             _isExporting.value = true
             val result = DocumentExportManager.writeToUri(
@@ -1652,7 +1704,7 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
                 targetUri = targetUri,
                 rawFileName = _editorTitle.value.ifBlank { doc.fileName },
                 text = _editorValue.value.text,
-                formatState = _formatState.value,
+                formatState = sanitizedFormatForExport(),
                 sourcePdfPath = doc.sourceFilePath,
                 exportFormat = exportFormat,
                 preferOriginalPdfCanvas = _editorMode.value == EditorMode.PDF_CANVAS
@@ -1671,13 +1723,14 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
     fun shareExportedDocument(context: Context, exportFormat: ExportFormat) {
         val doc = _selectedDocument.value ?: return
         viewModelScope.launch {
+            cleanupUntouchedReplaceAnnotations(keepId = null)
             _isExporting.value = true
             try {
                 val file = DocumentExportManager.prepareShareFile(
                     context = context,
                     rawFileName = _editorTitle.value.ifBlank { doc.fileName },
                     text = _editorValue.value.text,
-                    formatState = _formatState.value,
+                    formatState = sanitizedFormatForExport(),
                     sourcePdfPath = doc.sourceFilePath,
                     exportFormat = exportFormat,
                     preferOriginalPdfCanvas = _editorMode.value == EditorMode.PDF_CANVAS

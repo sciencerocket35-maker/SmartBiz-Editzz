@@ -179,4 +179,107 @@ class SmartBizSejdaProTest {
         assertTrue(restored.formFields[0].checked)
         assertEquals(2, restored.shapes[0].points.size)
     }
+
+    @Test
+    fun sampleMedianBackgroundArgb_transparentAndShortBufferReturnWhite() {
+        val transparent = IntArray(40 * 20) { 0x00000000 }
+        val res = PdfProLogic.sampleMedianBackgroundArgb(transparent, 40, 20, 0.2f, 0.2f, 0.6f, 0.5f)
+        assertEquals(0xFFFFFFFFL, res)
+
+        val tooShort = IntArray(5) { 0xFF000000.toInt() }
+        val resShort = PdfProLogic.sampleMedianBackgroundArgb(tooShort, 40, 20, 0.2f, 0.2f, 0.6f, 0.5f)
+        assertEquals(0xFFFFFFFFL, resShort)
+    }
+
+    @Test
+    fun sampleMedianBackgroundArgb_grayRowWithDarkBordersReturnsGray() {
+        val w = 120
+        val h = 40
+        val gray = 0xFFD8D8D8.toInt()
+        val border = 0xFF000000.toInt()
+        val pixels = IntArray(w * h) { gray }
+        // Heavy dark border strokes near left/right/top edges
+        for (x in 0 until w) {
+            pixels[0 * w + x] = border
+            pixels[(h - 1) * w + x] = border
+        }
+        val sampled = PdfProLogic.sampleMedianBackgroundArgb(pixels, w, h, 0.15f, 0.25f, 0.7f, 0.5f)
+        assertEquals(0xFFD8D8D8L, sampled)
+    }
+
+    @Test
+    fun sampleTextInkArgb_recoversPurpleHeadingOnWhite() {
+        val w = 100
+        val h = 30
+        val white = 0xFFFFFFFF.toInt()
+        val purple = 0xFF7B5B9A.toInt()
+        val pixels = IntArray(w * h) { white }
+        for (y in 8..22) {
+            for (x in 15..85 step 3) {
+                pixels[y * w + x] = purple
+            }
+        }
+        val ink = PdfProLogic.sampleTextInkArgb(pixels, w, h, 0.05f, 0.1f, 0.9f, 0.8f, 0xFFFFFFFFL)
+        assertEquals(0xFF7B5B9AL, ink)
+    }
+
+    @Test
+    fun isReplaceAnnotationModified_discardsUntouchedAndDetectsChanges() {
+        val untouched = PdfTextAnnotation(
+            id = "u1",
+            isReplace = true,
+            text = "Hello World",
+            fontKey = "inter",
+            fontSizePt = 12f,
+            textColorArgb = 0xFF7B5B9AL,
+            backgroundColorArgb = 0xFFFFFFFFL,
+            isBold = false,
+            isItalic = false,
+            isUnderline = false,
+            origText = "Hello World",
+            origFontKey = "inter",
+            origFontSizePt = 12f,
+            origTextColorArgb = 0xFF7B5B9AL,
+            origIsBold = false,
+            origIsItalic = false,
+            origIsUnderline = false
+        )
+        assertFalse(PdfProLogic.isReplaceAnnotationModified(untouched))
+        assertTrue(PdfProLogic.isReplaceAnnotationModified(untouched.copy(text = "Hello SmartBiz")))
+        assertTrue(PdfProLogic.isReplaceAnnotationModified(untouched.copy(isBold = true)))
+        assertTrue(PdfProLogic.isReplaceAnnotationModified(untouched.copy(fontSizePt = 14f)))
+        assertTrue(PdfProLogic.isReplaceAnnotationModified(untouched.copy(textColorArgb = 0xFF000000L)))
+        assertTrue(PdfProLogic.isReplaceAnnotationModified(untouched.copy(origText = null))) // legacy kept
+    }
+
+    @Test
+    fun pdfTextAnnotation_jsonRoundTripPreservesOrigSnapshot() {
+        val original = DocumentFormatState(
+            pdfAnnotations = listOf(
+                PdfTextAnnotation(
+                    id = "snap1",
+                    isReplace = true,
+                    text = "ANALYSIS REPORT",
+                    fontKey = "inter",
+                    fontSizePt = 16f,
+                    textColorArgb = 0xFF7B5B9AL,
+                    backgroundColorArgb = 0xFFFFFFFFL,
+                    isBold = true,
+                    origText = "ANALYSIS REPORT",
+                    origFontKey = "inter",
+                    origFontSizePt = 16f,
+                    origTextColorArgb = 0xFF7B5B9AL,
+                    origIsBold = true,
+                    origIsItalic = false,
+                    origIsUnderline = false
+                )
+            )
+        )
+        val restored = DocumentFormatState.fromJsonString(original.toJsonString()).pdfAnnotations.first()
+        assertEquals("ANALYSIS REPORT", restored.origText)
+        assertEquals(0xFF7B5B9AL, restored.origTextColorArgb)
+        assertEquals(true, restored.origIsBold)
+        assertFalse(PdfProLogic.isReplaceAnnotationModified(restored))
+    }
 }
+

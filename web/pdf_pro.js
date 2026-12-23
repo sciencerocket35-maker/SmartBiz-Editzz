@@ -139,55 +139,172 @@
     };
   }
 
+  function normalizeHexColor(val, fallback = '#FFFFFF') {
+    const raw = String(val ?? '').trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw.toUpperCase();
+    if (/^[0-9a-fA-F]{6}$/.test(raw)) return '#' + raw.toUpperCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(raw)) {
+      return ('#' + raw[1] + raw[1] + raw[2] + raw[2] + raw[3] + raw[3]).toUpperCase();
+    }
+    const rgbMatch = raw.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([\d.]+))?\s*\)$/i);
+    if (rgbMatch) {
+      const r = Math.max(0, Math.min(255, Number(rgbMatch[1])));
+      const g = Math.max(0, Math.min(255, Number(rgbMatch[2])));
+      const b = Math.max(0, Math.min(255, Number(rgbMatch[3])));
+      const toHex = (n) => n.toString(16).padStart(2, '0').toUpperCase();
+      return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+    }
+    return fallback;
+  }
+
+  function _toHexByte(n) {
+    const v = Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n))) : 255;
+    return v.toString(16).padStart(2, '0').toUpperCase();
+  }
+
   /**
-   * Samples surrounding pixels around a bounding box and computes the median background RGB hex,
-   * rejecting dark text/ink pixels whenever lighter background pixels are available.
+   * Samples surrounding pixels around a bounding box and computes the median background RGB hex.
+   * Always floors dimensions to integers, rejects NaN bytes, treats transparent pixels as white paper,
+   * and protects against dark table borders or glyph ink turning background patches black.
    */
   function sampleMedianBackgroundHex(rgbaData, width, height, xNorm, yNorm, wNorm, hNorm) {
-    if (!rgbaData || !width || !height) return '#FFFFFF';
-    const x0 = Math.max(0, Math.floor(xNorm * width));
-    const y0 = Math.max(0, Math.floor(yNorm * height));
-    const x1 = Math.min(width - 1, Math.ceil((xNorm + wNorm) * width));
-    const y1 = Math.min(height - 1, Math.ceil((yNorm + hNorm) * height));
+    const w = Math.floor(Number(width) || 0);
+    const h = Math.floor(Number(height) || 0);
+    if (!rgbaData || w <= 0 || h <= 0 || rgbaData.length < w * h * 4) return '#FFFFFF';
 
-    const pad = Math.max(2, Math.round(Math.min(width, height) * 0.004));
+    const x0 = Math.max(0, Math.min(w - 1, Math.floor(xNorm * w)));
+    const y0 = Math.max(0, Math.min(h - 1, Math.floor(yNorm * h)));
+    const x1 = Math.max(x0, Math.min(w - 1, Math.ceil((xNorm + wNorm) * w)));
+    const y1 = Math.max(y0, Math.min(h - 1, Math.ceil((yNorm + hNorm) * h)));
+
+    const pad = Math.max(2, Math.round(Math.min(w, h) * 0.004));
     const samples = [];
 
     const pushPixel = (px, py) => {
-      if (px < 0 || py < 0 || px >= width || py >= height) return;
-      const idx = (py * width + px) * 4;
+      const ix = Math.floor(px);
+      const iy = Math.floor(py);
+      if (ix < 0 || iy < 0 || ix >= w || iy >= h) return;
+      const idx = (iy * w + ix) * 4;
       const r = rgbaData[idx];
       const g = rgbaData[idx + 1];
       const b = rgbaData[idx + 2];
       const a = rgbaData[idx + 3];
-      if (a < 200) return;
+      if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || !Number.isFinite(a)) return;
+      // Treat transparent pixels as white paper so transparent canvases never yield dark bars
+      if (a < 180) {
+        samples.push({ r: 255, g: 255, b: 255, lum: 1 });
+        return;
+      }
       const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
       samples.push({ r, g, b, lum });
     };
 
     const stepX = Math.max(1, Math.floor((x1 - x0) / 24));
     const topY = Math.max(0, y0 - pad);
-    const botY = Math.min(height - 1, y1 + pad);
-    for (let x = Math.max(0, x0 - pad); x <= Math.min(width - 1, x1 + pad); x += stepX) {
+    const botY = Math.min(h - 1, y1 + pad);
+    for (let x = Math.max(0, x0 - pad); x <= Math.min(w - 1, x1 + pad); x += stepX) {
       pushPixel(x, topY);
       pushPixel(x, botY);
     }
     const midY = Math.floor((y0 + y1) / 2);
     pushPixel(Math.max(0, x0 - pad), midY);
-    pushPixel(Math.min(width - 1, x1 + pad), midY);
+    pushPixel(Math.max(0, x0 - pad - 1), midY);
+    pushPixel(Math.min(w - 1, x1 + pad), midY);
+    pushPixel(Math.min(w - 1, x1 + pad + 1), midY);
 
     if (!samples.length) return '#FFFFFF';
 
     // Prefer lighter background pixels over dark borders/glyphs
-    const bright = samples.filter((s) => s.lum >= 0.52);
-    const pool = bright.length >= 3 ? bright : samples;
+    const bright = samples.filter((s) => s.lum >= 0.45);
+    let pool = bright;
+    if (bright.length < 3) {
+      // Only accept a genuinely dark background if almost every halo pixel is dark (e.g. dark banner)
+      const darkRatio = samples.filter((s) => s.lum < 0.35).length / samples.length;
+      if (darkRatio < 0.85) return '#FFFFFF';
+      pool = samples;
+    }
 
     const rs = pool.map((s) => s.r).sort((a, b) => a - b);
     const gs = pool.map((s) => s.g).sort((a, b) => a - b);
     const bs = pool.map((s) => s.b).sort((a, b) => a - b);
     const mid = Math.floor(pool.length / 2);
-    const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0').toUpperCase();
-    return `#${toHex(rs[mid])}${toHex(gs[mid])}${toHex(bs[mid])}`;
+    return `#${_toHexByte(rs[mid])}${_toHexByte(gs[mid])}${_toHexByte(bs[mid])}`;
+  }
+
+  /**
+   * Samples the dominant glyph ink color inside a detected line box relative to bgHex.
+   * Preserves colored headings (e.g. purple/blue/orange titles) while keeping body text dark.
+   */
+  function sampleTextInkHex(rgbaData, width, height, xNorm, yNorm, wNorm, hNorm, bgHex = '#FFFFFF') {
+    const w = Math.floor(Number(width) || 0);
+    const h = Math.floor(Number(height) || 0);
+    if (!rgbaData || w <= 0 || h <= 0 || rgbaData.length < w * h * 4) return '#111827';
+
+    const bgNorm = normalizeHexColor(bgHex, '#FFFFFF');
+    const bgR = parseInt(bgNorm.slice(1, 3), 16);
+    const bgG = parseInt(bgNorm.slice(3, 5), 16);
+    const bgB = parseInt(bgNorm.slice(5, 7), 16);
+
+    const x0 = Math.max(0, Math.min(w - 1, Math.floor((xNorm + wNorm * 0.04) * w)));
+    const x1 = Math.max(x0, Math.min(w - 1, Math.ceil((xNorm + wNorm * 0.96) * w)));
+    const y0 = Math.max(0, Math.min(h - 1, Math.floor((yNorm + hNorm * 0.14) * h)));
+    const y1 = Math.max(y0, Math.min(h - 1, Math.ceil((yNorm + hNorm * 0.86) * h)));
+
+    const stepX = Math.max(1, Math.floor((x1 - x0) / 48));
+    const stepY = Math.max(1, Math.floor((y1 - y0) / 14));
+    const inkCandidates = [];
+
+    for (let y = y0; y <= y1; y += stepY) {
+      for (let x = x0; x <= x1; x += stepX) {
+        const idx = (y * w + x) * 4;
+        const r = rgbaData[idx];
+        const g = rgbaData[idx + 1];
+        const b = rgbaData[idx + 2];
+        const a = rgbaData[idx + 3];
+        if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || !Number.isFinite(a) || a < 200) continue;
+        const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
+        if (dist >= 65) inkCandidates.push({ r, g, b, dist });
+      }
+    }
+
+    if (inkCandidates.length < 4) return '#111827';
+    // Focus on strongest glyph core pixels (top 40% contrast) to avoid anti-aliased fringe
+    inkCandidates.sort((a, b) => b.dist - a.dist);
+    const core = inkCandidates.slice(0, Math.max(4, Math.ceil(inkCandidates.length * 0.4)));
+    const rs = core.map((s) => s.r).sort((a, b) => a - b);
+    const gs = core.map((s) => s.g).sort((a, b) => a - b);
+    const bs = core.map((s) => s.b).sort((a, b) => a - b);
+    const mid = Math.floor(core.length / 2);
+    return `#${_toHexByte(rs[mid])}${_toHexByte(gs[mid])}${_toHexByte(bs[mid])}`;
+  }
+
+  function isReplaceAnnotationModified(ann) {
+    if (!ann || ann.kind !== 'replace') return true;
+    const origText = ann.origText !== undefined ? String(ann.origText) : null;
+    if (origText === null) return true; // Legacy annotation without snapshot: keep
+    if (String(ann.text ?? '').replace(/×$/, '').trim() !== origText.trim()) return true;
+    if (ann.origSize !== undefined && Math.abs((Number(ann.size) || 12) - Number(ann.origSize)) > 0.25) return true;
+    if (ann.origBold !== undefined && Boolean(ann.bold) !== Boolean(ann.origBold)) return true;
+    if (ann.origItalic !== undefined && Boolean(ann.italic) !== Boolean(ann.origItalic)) return true;
+    if (ann.origUnderline !== undefined && Boolean(ann.underline) !== Boolean(ann.origUnderline)) return true;
+    if (ann.origColor !== undefined) {
+      const c1 = normalizeHexColor(ann.color, '#111827');
+      const c2 = normalizeHexColor(ann.origColor, '#111827');
+      if (c1 !== c2) return true;
+    }
+    if (ann.origFont !== undefined && String(ann.font || '') !== String(ann.origFont || '')) return true;
+    return false;
+  }
+
+  function sanitizeAnnotationColors(ann) {
+    if (!ann || typeof ann !== 'object') return ann;
+    if (ann.kind === 'replace') {
+      ann.bgColor = normalizeHexColor(ann.bgColor, '#FFFFFF');
+      ann.color = normalizeHexColor(ann.color, '#111827');
+    } else if (ann.kind === 'text') {
+      ann.color = normalizeHexColor(ann.color, '#111827');
+    }
+    return ann;
   }
 
   function findMatchesAcrossPages(pageLinesList, query, caseSensitive) {
@@ -286,19 +403,25 @@
     return next;
   }
 
-  function hexToRgbTuple(hex) {
-    const clean = String(hex || '#111827').replace('#', '');
-    if (clean.length !== 6) return [0.07, 0.09, 0.15];
-    return [
-      parseInt(clean.slice(0, 2), 16) / 255,
-      parseInt(clean.slice(2, 4), 16) / 255,
-      parseInt(clean.slice(4, 6), 16) / 255
-    ];
+  function hexToRgbTuple(hex, fallbackRgb = [0.07, 0.09, 0.15]) {
+    const clean = normalizeHexColor(hex, '').replace('#', '');
+    if (clean.length !== 6) return Array.isArray(fallbackRgb) ? fallbackRgb : [0.07, 0.09, 0.15];
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+      return Array.isArray(fallbackRgb) ? fallbackRgb : [0.07, 0.09, 0.15];
+    }
+    return [r, g, b];
   }
 
   const api = {
     groupSpansIntoLines,
+    normalizeHexColor,
     sampleMedianBackgroundHex,
+    sampleTextInkHex,
+    isReplaceAnnotationModified,
+    sanitizeAnnotationColors,
     findMatchesAcrossPages,
     replaceLineText,
     createInitialPages,

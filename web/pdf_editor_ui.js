@@ -397,21 +397,32 @@
             outPage.drawText(String(ann.label), { x: x + sz + 5, y: y + 2, size: 10, font: lf, color: rgb(0.07, 0.09, 0.15) });
           }
         } else {
+          if (ann.kind === 'replace' && !pro.isReplaceAnnotationModified(ann)) {
+            continue;
+          }
+          pro.sanitizeAnnotationColors(ann);
           const rawText = String(ann.text || '').replace(/×$/, '');
           const cleanText = rawText.replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7E]/g, ' ').trim();
           const sz = Math.max(7, Number(ann.size) || 12);
           const f = await pickFont(ann.font, Boolean(ann.bold), Boolean(ann.italic));
-          const boxH = Math.max(sz * 1.25, (ann.h || 0) * height);
+          const origBoxH = Math.max(sz * 1.12, (ann.h || 0) * height);
           const boxTop = ann.y * height;
-          const boxBottom = Math.max(0, height - boxTop - boxH);
+          const boxBottom = Math.max(0, height - boxTop - origBoxH);
           if (ann.kind === 'replace') {
-            const [br, bg, bb] = pro.hexToRgbTuple(ann.bgColor || '#FFFFFF');
-            const coverW = Math.max((ann.w || 0.1) * width, f.widthOfTextAtSize(cleanText || ' ', sz) + 4);
-            outPage.drawRectangle({ x: x - 1, y: boxBottom, width: coverW + 2, height: boxH + 1, color: rgb(br, bg, bb) });
+            // White-safe fallback [1,1,1] guarantees backgrounds never turn dark slate
+            const [br, bg, bb] = pro.hexToRgbTuple(ann.bgColor || '#FFFFFF', [1, 1, 1]);
+            const coverW = Math.max((ann.w || 0.08) * width, f.widthOfTextAtSize(cleanText || ' ', sz) + 2);
+            outPage.drawRectangle({
+              x: Math.max(0, x - 0.5),
+              y: boxBottom,
+              width: coverW + 1,
+              height: origBoxH,
+              color: rgb(br, bg, bb)
+            });
           }
           if (cleanText) {
-            const [r, g, b] = pro.hexToRgbTuple(ann.color || '#111827');
-            const textY = boxBottom + Math.max(1, (boxH - sz) * 0.35);
+            const [r, g, b] = pro.hexToRgbTuple(ann.color || '#111827', [0.07, 0.09, 0.15]);
+            const textY = boxBottom + Math.max(0.8, (origBoxH - sz) * 0.28);
             outPage.drawText(cleanText, { x, y: textY, size: sz, font: f, color: rgb(r, g, b) });
             if (ann.underline) {
               const tw = f.widthOfTextAtSize(cleanText, sz);

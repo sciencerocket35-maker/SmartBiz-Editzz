@@ -33,6 +33,7 @@ import com.example.data.model.DocumentFormatState
 import com.example.data.model.EditorAlign
 import com.example.data.model.EditorFont
 import com.example.data.model.ExportFormat
+import com.example.data.model.PdfProLogic
 import com.example.data.model.colorLongToHex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -450,6 +451,9 @@ object DocumentExportManager {
                 formatState.pdfAnnotations
                     .filter { it.pageIndex == pageIndex }
                     .forEach { ann ->
+                        if (ann.isReplace && !PdfProLogic.isReplaceAnnotationModified(ann)) {
+                            return@forEach
+                        }
                         val left = ann.xFraction * pageW
                         val top = ann.yFraction * pageH
                         val boxW = (ann.widthFraction * pageW).toInt().coerceAtLeast(48)
@@ -471,18 +475,23 @@ object DocumentExportManager {
                             .setIncludePad(false)
                             .build()
 
-                        if (((ann.backgroundColorArgb ushr 24) and 0xFFL) > 0L) {
+                        val bgAlpha = (ann.backgroundColorArgb ushr 24) and 0xFFL
+                        val safeBg = if (bgAlpha > 0L) ann.backgroundColorArgb
+                            else if (ann.isReplace) 0xFFFFFFFFL else 0x00000000L
+                        if (((safeBg ushr 24) and 0xFFL) > 0L) {
                             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                color = ann.backgroundColorArgb.toInt()
+                                color = safeBg.toInt()
                                 style = Paint.Style.FILL
                             }
+                            val padX = if (ann.isReplace) 0.5f else 3f
+                            val padY = if (ann.isReplace) 0.5f else 2f
                             canvas.drawRoundRect(
-                                left - 4f,
-                                top - 3f,
-                                left + boxW + 4f,
-                                top + layout.height + 3f,
-                                3f,
-                                3f,
+                                left - padX,
+                                top - padY,
+                                left + boxW + padX,
+                                top + layout.height + padY,
+                                if (ann.isReplace) 0f else 3f,
+                                if (ann.isReplace) 0f else 3f,
                                 bgPaint
                             )
                         }

@@ -118,7 +118,7 @@ object PdfBoxTextExtractor {
             val pixels = IntArray(w * h)
             pageBitmap.getPixels(pixels, 0, w, 0, 0, w, h)
             lines.map { line ->
-                val sampled = PdfProLogic.sampleMedianBackgroundArgb(
+                val sampledBg = PdfProLogic.sampleMedianBackgroundArgb(
                     argbPixels = pixels,
                     width = w,
                     height = h,
@@ -127,7 +127,17 @@ object PdfBoxTextExtractor {
                     wNorm = line.widthFraction,
                     hNorm = line.heightFraction
                 )
-                line.copy(sampledBgArgb = sampled)
+                val sampledInk = PdfProLogic.sampleTextInkArgb(
+                    argbPixels = pixels,
+                    width = w,
+                    height = h,
+                    xNorm = line.xFraction,
+                    yNorm = line.yFraction,
+                    wNorm = line.widthFraction,
+                    hNorm = line.heightFraction,
+                    bgArgb = sampledBg
+                )
+                line.copy(sampledBgArgb = sampledBg, sampledInkArgb = sampledInk)
             }
         }.getOrDefault(lines)
     }
@@ -301,28 +311,44 @@ object PdfBoxTextExtractor {
 
                         // 4. Text Annotations (inline replacements with bg-matched cover + added text boxes)
                         pageAnns.forEach { ann ->
+                            if (ann.isReplace && !PdfProLogic.isReplaceAnnotationModified(ann)) {
+                                return@forEach
+                            }
                             val x = ann.xFraction * dispW
                             val boxW = (ann.widthFraction * dispW).coerceAtLeast(32f)
                             val font = resolvePdfFont(ann.fontKey, ann.isBold, ann.isItalic)
                             val fs = ann.fontSizePt.coerceIn(6f, 72f)
                             val lineHeight = fs * 1.24f
-                            val wrapped = wrapTextLines(ann.text, font, fs, (boxW - 4f).coerceAtLeast(24f))
+                            val wrapped = wrapTextLines(ann.text, font, fs, (boxW - 2f).coerceAtLeast(24f))
                             val textBlockH = max(
                                 lineHeight,
-                                wrapped.size * lineHeight + 2f
+                                wrapped.size * lineHeight + 1f
                             )
-                            val coverH = if (ann.heightFraction > 0f) max(ann.heightFraction * dispH, textBlockH) else textBlockH
+                            val coverH = if (ann.isReplace) {
+                                if (wrapped.size > 1) max(ann.heightFraction * dispH, textBlockH)
+                                else max(ann.heightFraction * dispH, fs * 1.15f)
+                            } else {
+                                if (ann.heightFraction > 0f) max(ann.heightFraction * dispH, textBlockH) else textBlockH
+                            }
                             val topVisual = ann.yFraction * dispH
+                            val bgAlpha = (ann.backgroundColorArgb ushr 24) and 0xFFL
+                            val safeBgArgb = if (bgAlpha > 0L) ann.backgroundColorArgb
+                                else if (ann.isReplace) 0xFFFFFFFFL else 0x00000000L
 
-                            if (((ann.backgroundColorArgb ushr 24) and 0xFFL) > 0L) {
-                                val (br, bg, bb) = argbToRgbFloats(ann.backgroundColorArgb)
+                            if (((safeBgArgb ushr 24) and 0xFFL) > 0L) {
+                                val (br, bg, bb) = argbToRgbFloats(safeBgArgb)
                                 cs.setNonStrokingColor(br, bg, bb)
-                                cs.addRect(x - 1.5f, dispH - topVisual - coverH - 1.5f, boxW + 3f, coverH + 3f)
+                                if (ann.isReplace) {
+                                    cs.addRect(x - 0.5f, dispH - topVisual - coverH - 0.4f, boxW + 1f, coverH + 0.8f)
+                                } else {
+                                    cs.addRect(x - 1f, dispH - topVisual - coverH - 1f, boxW + 2f, coverH + 2f)
+                                }
                                 cs.fill()
                             }
 
                             val (tr, tg, tb) = argbToRgbFloats(ann.textColorArgb)
                             cs.setNonStrokingColor(tr, tg, tb)
+                            val boxBottom = dispH - topVisual - coverH
                             wrapped.forEachIndexed { lineIdx, rawLine ->
                                 val safe = sanitizeForWinAnsi(rawLine)
                                 if (safe.isEmpty()) return@forEachIndexed
@@ -330,9 +356,13 @@ object PdfBoxTextExtractor {
                                 val lineX = when (ann.alignment) {
                                     EditorAlign.CENTER -> x + ((boxW - textW) / 2f).coerceAtLeast(0f)
                                     EditorAlign.RIGHT -> x + (boxW - textW).coerceAtLeast(0f)
-                                    else -> x + 1f
+                                    else -> x + 0.5f
                                 }
-                                val baselineY = dispH - topVisual - fs * 0.92f - lineIdx * lineHeight
+                                val baselineY = if (ann.isReplace && wrapped.size == 1) {
+                                    boxBottom + max(fs * 0.20f, (coverH - fs * 0.72f) * 0.45f)
+                                } else {
+                                    dispH - topVisual - fs * 0.90f - lineIdx * lineHeight
+                                }
                                 cs.beginText()
                                 cs.setFont(font, fs)
                                 cs.newLineAtOffset(lineX, baselineY)

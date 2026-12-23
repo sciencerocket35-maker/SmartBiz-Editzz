@@ -53,7 +53,8 @@ data class PdfDetectedLine(
     val fontSizePt: Float,
     val isBold: Boolean = false,
     val isItalic: Boolean = false,
-    val sampledBgArgb: Long = 0xFFFFFFFFL
+    val sampledBgArgb: Long = 0xFFFFFFFFL,
+    val sampledInkArgb: Long = 0xFF14181FL
 )
 
 data class PdfFindMatch(
@@ -349,7 +350,8 @@ object PdfProLogic {
     }
 
     /**
-     * Median RGB sampler around a line bbox (excludes dark ink/borders when bright background pixels exist).
+     * Median RGB sampler around a line bbox (treats transparent pixels as white paper and
+     * rejects dark table borders/glyph ink so patches never turn black).
      */
     fun sampleMedianBackgroundArgb(
         argbPixels: IntArray,
@@ -360,26 +362,34 @@ object PdfProLogic {
         wNorm: Float,
         hNorm: Float
     ): Long {
-        if (argbPixels.isEmpty() || width <= 0 || height <= 0) return 0xFFFFFFFFL
+        if (argbPixels.isEmpty() || width <= 0 || height <= 0 || argbPixels.size < width * height) {
+            return 0xFFFFFFFFL
+        }
         val x0 = (xNorm * width).toInt().coerceIn(0, width - 1)
         val y0 = (yNorm * height).toInt().coerceIn(0, height - 1)
-        val x1 = ((xNorm + wNorm) * width).toInt().coerceIn(0, width - 1)
-        val y1 = ((yNorm + hNorm) * height).toInt().coerceIn(0, height - 1)
+        val x1 = ((xNorm + wNorm) * width).toInt().coerceIn(x0, width - 1)
+        val y1 = ((yNorm + hNorm) * height).toInt().coerceIn(y0, height - 1)
         val pad = max(2, (min(width, height) * 0.004f).toInt())
 
         val all = mutableListOf<Int>()
         val bright = mutableListOf<Int>()
+        var darkCount = 0
         fun push(px: Int, py: Int) {
             if (px !in 0 until width || py !in 0 until height) return
             val c = argbPixels[py * width + px]
             val a = (c ushr 24) and 0xFF
-            if (a < 200) return
+            if (a < 180) {
+                all.add(0xFFFFFFFF.toInt())
+                bright.add(0xFFFFFFFF.toInt())
+                return
+            }
             val r = (c ushr 16) and 0xFF
             val g = (c ushr 8) and 0xFF
             val b = c and 0xFF
             val lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
             all.add(c)
-            if (lum >= 0.52) bright.add(c)
+            if (lum >= 0.45) bright.add(c)
+            if (lum < 0.35) darkCount++
         }
 
         val stepX = max(1, (x1 - x0) / 24)
@@ -394,16 +404,96 @@ object PdfProLogic {
         }
         val midY = (y0 + y1) / 2
         push(max(0, x0 - pad), midY)
+        push(max(0, x0 - pad - 1), midY)
         push(min(width - 1, x1 + pad), midY)
+        push(min(width - 1, x1 + pad + 1), midY)
 
-        val pool = if (bright.size >= 3) bright else all
-        if (pool.isEmpty()) return 0xFFFFFFFFL
+        if (all.isEmpty()) return 0xFFFFFFFFL
+        val pool = if (bright.size >= 3) {
+            bright
+        } else {
+            // Only accept a genuinely dark background when >= 85% of halo pixels are uniformly dark
+            if (darkCount.toFloat() / all.size < 0.85f) return 0xFFFFFFFFL
+            all
+        }
 
         val rs = pool.map { (it ushr 16) and 0xFF }.sorted()
         val gs = pool.map { (it ushr 8) and 0xFF }.sorted()
         val bs = pool.map { it and 0xFF }.sorted()
         val mid = pool.size / 2
         return (0xFFL shl 24) or (rs[mid].toLong() shl 16) or (gs[mid].toLong() shl 8) or bs[mid].toLong()
+    }
+
+    /**
+     * Interior ink-color sampler relative to bgArgb, preserving colored headings (purple/blue/orange).
+     */
+    fun sampleTextInkArgb(
+        argbPixels: IntArray,
+        width: Int,
+        height: Int,
+        xNorm: Float,
+        yNorm: Float,
+        wNorm: Float,
+        hNorm: Float,
+        bgArgb: Long = 0xFFFFFFFFL
+    ): Long {
+        if (argbPixels.isEmpty() || width <= 0 || height <= 0 || argbPixels.size < width * height) {
+            return 0xFF14181FL
+        }
+        val bgR = ((bgArgb ushr 16) and 0xFFL).toInt()
+        val bgG = ((bgArgb ushr 8) and 0xFFL).toInt()
+        val bgB = (bgArgb and 0xFFL).toInt()
+
+        val x0 = ((xNorm + wNorm * 0.04f) * width).toInt().coerceIn(0, width - 1)
+        val x1 = ((xNorm + wNorm * 0.96f) * width).toInt().coerceIn(x0, width - 1)
+        val y0 = ((yNorm + hNorm * 0.14f) * height).toInt().coerceIn(0, height - 1)
+        val y1 = ((yNorm + hNorm * 0.86f) * height).toInt().coerceIn(y0, height - 1)
+
+        val stepX = max(1, (x1 - x0) / 48)
+        val stepY = max(1, (y1 - y0) / 14)
+        val candidates = mutableListOf<Pair<Double, Int>>()
+
+        var y = y0
+        while (y <= y1) {
+            var x = x0
+            while (x <= x1) {
+                val c = argbPixels[y * width + x]
+                val a = (c ushr 24) and 0xFF
+                if (a >= 200) {
+                    val r = (c ushr 16) and 0xFF
+                    val g = (c ushr 8) and 0xFF
+                    val b = c and 0xFF
+                    val dist = kotlin.math.sqrt(
+                        ((r - bgR) * (r - bgR) + (g - bgG) * (g - bgG) + (b - bgB) * (b - bgB)).toDouble()
+                    )
+                    if (dist >= 65.0) candidates.add(dist to c)
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+
+        if (candidates.size < 4) return 0xFF14181FL
+        val sorted = candidates.sortedByDescending { it.first }
+        val core = sorted.take(max(4, (sorted.size * 0.4f).toInt())).map { it.second }
+        val rs = core.map { (it ushr 16) and 0xFF }.sorted()
+        val gs = core.map { (it ushr 8) and 0xFF }.sorted()
+        val bs = core.map { it and 0xFF }.sorted()
+        val mid = core.size / 2
+        return (0xFFL shl 24) or (rs[mid].toLong() shl 16) or (gs[mid].toLong() shl 8) or bs[mid].toLong()
+    }
+
+    fun isReplaceAnnotationModified(ann: PdfTextAnnotation): Boolean {
+        if (!ann.isReplace) return true
+        val orig = ann.origText ?: return true // Legacy annotation without snapshot: keep
+        if (ann.text.trim() != orig.trim()) return true
+        if (ann.origFontSizePt != null && abs(ann.fontSizePt - ann.origFontSizePt) > 0.25f) return true
+        if (ann.origIsBold != null && ann.isBold != ann.origIsBold) return true
+        if (ann.origIsItalic != null && ann.isItalic != ann.origIsItalic) return true
+        if (ann.origIsUnderline != null && ann.isUnderline != ann.origIsUnderline) return true
+        if (ann.origTextColorArgb != null && ann.textColorArgb != ann.origTextColorArgb) return true
+        if (ann.origFontKey != null && ann.fontKey != ann.origFontKey) return true
+        return false
     }
 
     fun findMatchesAcrossPages(

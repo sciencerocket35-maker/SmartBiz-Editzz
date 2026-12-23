@@ -730,6 +730,19 @@
 
   let selectedPdfAnnId = null;
 
+  function cleanupUntouchedReplaceAnns(keepAnnId) {
+    if (!activeDoc || !Array.isArray(activeDoc.annotations) || !window.SmartBizPdfPro) return;
+    const before = activeDoc.annotations.length;
+    activeDoc.annotations = activeDoc.annotations.filter((a) => {
+      if (a.kind !== 'replace') return true;
+      if (keepAnnId && a.id === keepAnnId) return true;
+      return window.SmartBizPdfPro.isReplaceAnnotationModified(a);
+    });
+    if (activeDoc.annotations.length !== before) {
+      saveStore();
+    }
+  }
+
   function getSelectedPdfAnn() {
     if (!activeDoc || !activeDoc.annotations || !selectedPdfAnnId) return null;
     return activeDoc.annotations.find((a) => a.id === selectedPdfAnnId && (a.kind === 'text' || a.kind === 'replace')) || null;
@@ -955,13 +968,19 @@
       h: match.line.h,
       text: nextTxt,
       origText: match.line.text,
-      color: '#111827',
+      color: match.line.inkColor || '#111827',
       bgColor: match.line.bgColor || '#FFFFFF',
       size: match.line.size || 12,
       bold: Boolean(match.line.bold),
       italic: Boolean(match.line.italic),
       underline: false,
-      font: 'Inter, sans-serif'
+      font: 'Inter, sans-serif',
+      origColor: match.line.inkColor || '#111827',
+      origSize: match.line.size || 12,
+      origBold: Boolean(match.line.bold),
+      origItalic: Boolean(match.line.italic),
+      origUnderline: false,
+      origFont: 'Inter, sans-serif'
     });
     return true;
   }
@@ -1200,7 +1219,14 @@
           if (!a.pageUid && pdfPagesState[(a.page || 1) - 1]) {
             a.pageUid = pdfPagesState[(a.page || 1) - 1].pageUid;
           }
+          if (window.SmartBizPdfPro) {
+            window.SmartBizPdfPro.sanitizeAnnotationColors(a);
+          }
         });
+        // Drop any untouched replace boxes persisted from previous sessions
+        if (window.SmartBizPdfPro) {
+          activeDoc.annotations = activeDoc.annotations.filter((a) => a.kind !== 'replace' || window.SmartBizPdfPro.isReplaceAnnotationModified(a));
+        }
       }
       pdfPageNum = 1;
       activePdfTool = 'edit_text';
@@ -1223,9 +1249,11 @@
       const page = await pdfDocObj.getPage(lp.origPage);
       const baseRot = (page.rotate || 0) + (lp.rotation || 0);
       const viewport = page.getViewport({ scale: 1.35, rotation: baseRot % 360 });
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport }).promise;
       $('pdf-page-label').textContent = `Page ${pdfPageNum} / ${pdfPagesState.length}`;
       await renderPdfTextHitboxes(page, viewport, ctx, lp);
@@ -1279,20 +1307,29 @@
         });
       });
 
-      const lines = pro.groupSpansIntoLines(spans, viewport.width, viewport.height);
-      let rgbaData = null;
-      try { rgbaData = ctx.getImageData(0, 0, viewport.width, viewport.height).data; } catch {}
+      const bufW = ctx.canvas.width;
+      const bufH = ctx.canvas.height;
+      const lines = pro.groupSpansIntoLines(spans, bufW, bufH);
+      let imgData = null;
+      try { imgData = ctx.getImageData(0, 0, bufW, bufH); } catch {}
+      const rgbaData = imgData ? imgData.data : null;
+      const sampleW = imgData ? imgData.width : bufW;
+      const sampleH = imgData ? imgData.height : bufH;
 
       lines.forEach((ln) => {
         const bgHex = rgbaData
-          ? pro.sampleMedianBackgroundHex(rgbaData, viewport.width, viewport.height, ln.x, ln.y, ln.w, ln.h)
+          ? pro.sampleMedianBackgroundHex(rgbaData, sampleW, sampleH, ln.x, ln.y, ln.w, ln.h)
           : '#FFFFFF';
+        const inkHex = rgbaData
+          ? pro.sampleTextInkHex(rgbaData, sampleW, sampleH, ln.x, ln.y, ln.w, ln.h, bgHex)
+          : '#111827';
         ln.bgColor = bgHex;
+        ln.inkColor = inkHex;
 
         const hit = document.createElement('button');
         hit.type = 'button';
         hit.className = 'pdf-text-hit';
-        hit.title = `Click to edit line (${bgHex}): ${ln.text.slice(0, 60)}`;
+        hit.title = `Click to edit line: ${ln.text.slice(0, 60)}`;
         hit.style.left = (ln.x * 100) + '%';
         hit.style.top = (ln.y * 100) + '%';
         hit.style.width = (ln.w * 100) + '%';
@@ -1302,11 +1339,13 @@
           e.stopPropagation();
           if (activePdfTool !== 'edit_text' || !activeDoc) return;
           activeDoc.annotations = activeDoc.annotations || [];
+          cleanupUntouchedReplaceAnns(null);
           const existing = activeDoc.annotations.find(
             (a) => (a.pageUid ? a.pageUid === logicalPage.pageUid : a.page === pdfPageNum) &&
               a.kind === 'replace' && Math.abs(a.x - ln.x) < 0.01 && Math.abs(a.y - ln.y) < 0.01
           );
           if (existing) {
+            pro.sanitizeAnnotationColors(existing);
             selectedPdfAnnId = existing.id;
             pendingFocusAnnId = existing.id;
             syncRibbonToSelectedPdfAnn(existing);
@@ -1325,19 +1364,24 @@
             h: ln.h,
             text: ln.text,
             origText: ln.text,
-            color: '#111827',
+            color: inkHex,
+            origColor: inkHex,
             bgColor: bgHex,
             size: ln.size,
+            origSize: ln.size,
             bold: ln.bold,
+            origBold: ln.bold,
             italic: ln.italic,
+            origItalic: ln.italic,
             underline: false,
-            font: 'Inter, sans-serif'
+            origUnderline: false,
+            font: 'Inter, sans-serif',
+            origFont: 'Inter, sans-serif'
           };
           activeDoc.annotations.push(newAnn);
           selectedPdfAnnId = annId;
           pendingFocusAnnId = annId;
           syncRibbonToSelectedPdfAnn(newAnn);
-          saveStore();
           renderPdfAnnotations();
         };
         hit.addEventListener('click', openLineEditor);
@@ -1567,6 +1611,7 @@
       let el;
       const isText = ann.kind === 'text' || ann.kind === 'replace';
       if (isText) {
+        if (window.SmartBizPdfPro) window.SmartBizPdfPro.sanitizeAnnotationColors(ann);
         el = document.createElement('div');
         el.className = 'pdf-ann-box' + (ann.kind === 'replace' ? ' is-replace' : '');
         if (ann.kind === 'replace' && ann.bgColor) el.style.background = ann.bgColor;
@@ -1577,7 +1622,7 @@
         el.style.top = (ann.y * 100) + '%';
         if (ann.kind === 'replace' && ann.w) {
           el.style.minWidth = (ann.w * 100) + '%';
-          el.style.minHeight = ((ann.h || 0.02) * 100) + '%';
+          el.style.minHeight = ((ann.h || 0.018) * 100) + '%';
         }
         el.style.color = ann.color || '#111827';
         el.style.fontSize = Math.max(9, (ann.size || 12) * scaleFactor) + 'px';
@@ -1595,9 +1640,24 @@
           ann.text = txt;
           saveStore();
         });
+        el.addEventListener('blur', () => {
+          // Wait briefly so toolbar clicks (B/I/A-/A+/color) don't discard mid-interaction
+          setTimeout(() => {
+            if (!activeDoc || !window.SmartBizPdfPro) return;
+            const active = document.activeElement;
+            if (active && (el.contains(active) || active.closest?.('.ribbon, .pdf-mini-bar, .find-panel'))) return;
+            if (ann.kind === 'replace' && !window.SmartBizPdfPro.isReplaceAnnotationModified(ann)) {
+              activeDoc.annotations = activeDoc.annotations.filter((x) => x.id !== ann.id);
+              if (selectedPdfAnnId === ann.id) selectedPdfAnnId = null;
+              saveStore();
+              renderPdfAnnotations();
+            }
+          }, 180);
+        });
         const selectBox = (ev) => {
           ev.stopPropagation();
           if (selectedPdfAnnId !== ann.id) {
+            cleanupUntouchedReplaceAnns(ann.id);
             selectedPdfAnnId = ann.id;
             syncRibbonToSelectedPdfAnn(ann);
             renderPdfAnnotations();
@@ -1606,6 +1666,7 @@
         el.addEventListener('click', selectBox);
         el.addEventListener('dblclick', (ev) => {
           ev.stopPropagation();
+          cleanupUntouchedReplaceAnns(ann.id);
           selectedPdfAnnId = ann.id;
           pendingFocusAnnId = ann.id;
           syncRibbonToSelectedPdfAnn(ann);
@@ -1827,12 +1888,16 @@
     setEditorFlowStep('edit');
     if (editorMode === 'pdf' && currentPdfDataUrl && activeDoc) {
       try {
+        cleanupUntouchedReplaceAnns(null);
+        const cleanAnns = (activeDoc.annotations || []).filter(
+          (a) => a.kind !== 'replace' || !window.SmartBizPdfPro || window.SmartBizPdfPro.isReplaceAnnotationModified(a)
+        ).map((a) => (window.SmartBizPdfPro ? window.SmartBizPdfPro.sanitizeAnnotationColors(a) : a));
         toast('Baking edits, images, shapes & fillable forms into PDF…');
         if (!window.PDFLib) await loadScriptOnce('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js');
         const outBytes = await window.SmartBizPdfEditorUI.exportSejdaPdfBytes(
           currentPdfDataUrl,
           pdfPagesState,
-          activeDoc.annotations || [],
+          cleanAnns,
           activeDoc.shapes || []
         );
         const name = cleanBaseName() + '_edited.pdf';
