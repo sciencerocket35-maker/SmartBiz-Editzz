@@ -856,25 +856,56 @@ button { font-family: inherit; cursor: pointer; }
 }
 .pdf-ann-box {
   position: absolute;
-  min-width: 24px;
-  padding: 1px 4px;
-  border: 1.5px dashed rgba(4, 120, 87, 0.65);
-  border-radius: 3px;
+  min-width: 12px;
+  padding: 0 3px;
+  border: none;
+  outline: 1.25px dashed rgba(4, 120, 87, 0.65);
+  outline-offset: 0;
+  border-radius: 2px;
   cursor: text;
-  outline: none;
   background: transparent;
   pointer-events: auto;
-  white-space: pre-wrap;
+  box-sizing: border-box;
   line-height: 1.15;
 }
 .pdf-ann-box.is-replace {
   background: #ffffff;
-  border-color: transparent;
-  padding: 0 2px;
-  box-shadow: 0 0 0 1px rgba(4, 120, 87, 0.18);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  outline: 1px solid rgba(4, 120, 87, 0.25);
+  outline-offset: 0;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  line-height: 1;
 }
-.pdf-ann-box.is-replace:hover { border-color: rgba(4, 120, 87, 0.55); }
-.pdf-ann-box:focus { border-style: solid; border-color: var(--emerald); box-shadow: 0 0 0 2px rgba(4, 120, 87, 0.16); z-index: 5; }
+.pdf-ann-box.is-replace:hover { outline-color: rgba(4, 120, 87, 0.65); }
+.pdf-ann-box.is-selected,
+.pdf-ann-box:focus-within {
+  outline: 1.5px solid var(--emerald);
+  outline-offset: 0;
+  box-shadow: none;
+  z-index: 8;
+}
+.pdf-ann-text {
+  display: block;
+  width: 100%;
+  min-width: 6px;
+  margin: 0;
+  padding: 0;
+  outline: none;
+  white-space: pre-wrap;
+  line-height: inherit;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pdf-ann-box.is-replace .pdf-ann-text {
+  white-space: pre;
+  line-height: 1;
+  overflow: visible;
+}
 .pdf-mark {
   position: absolute;
   cursor: move;
@@ -1503,7 +1534,7 @@ button { font-family: inherit; cursor: pointer; }
 
 .pdf-mini-bar {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 5px);
   left: 0;
   display: flex;
   align-items: center;
@@ -1513,8 +1544,14 @@ button { font-family: inherit; cursor: pointer; }
   border: 1px solid var(--border-strong);
   border-radius: 9px;
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
-  z-index: 25;
+  z-index: 30;
   white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pdf-mini-bar.flip-up {
+  top: auto;
+  bottom: calc(100% + 5px);
 }
 .pdf-mini-bar button {
   min-width: 28px;

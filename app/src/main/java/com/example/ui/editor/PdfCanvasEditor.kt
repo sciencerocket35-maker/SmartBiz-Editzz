@@ -559,7 +559,13 @@ fun PdfCanvasEditor(
                             val isSelected = ann.id == selectedAnnotationId
                             val xPx = ann.xFraction * pageWidthPx
                             val yPx = ann.yFraction * pageHeightPx
-                            val boxWidthDp = scaledWidth * ann.widthFraction
+                            val maxCellWFrac = ann.cellRightFraction?.let { cr ->
+                                if (cr > ann.xFraction) (cr - ann.xFraction).coerceAtLeast(0.015f) else null
+                            }
+                            val clampedWFrac = if (ann.isReplace && maxCellWFrac != null) {
+                                ann.widthFraction.coerceAtMost(maxCellWFrac)
+                            } else ann.widthFraction
+                            val boxWidthDp = scaledWidth * clampedWFrac
                             val minHeightDp = if (ann.heightFraction > 0f) scaledHeight * ann.heightFraction else 0.dp
                             val font = EditorFont.fromKey(ann.fontKey)
                             val bgAlpha = (ann.backgroundColorArgb ushr 24) and 0xFFL
@@ -601,14 +607,15 @@ fun PdfCanvasEditor(
                                             .heightIn(min = minHeightDp)
                                             .background(
                                                 if (bgAlpha > 0L) colorLongToCompose(ann.backgroundColorArgb) else Color.Transparent,
-                                                RoundedCornerShape(2.dp)
+                                                RoundedCornerShape(if (ann.isReplace) 0.dp else 2.dp)
                                             )
                                             .border(
-                                                width = if (isSelected) 2.dp else if (ann.isReplace) 0.dp else 1.dp,
+                                                width = if (isSelected) 1.5.dp else if (ann.isReplace) 0.dp else 1.dp,
                                                 color = if (isSelected) StudioEmerald else StudioEmerald.copy(alpha = 0.35f),
-                                                shape = RoundedCornerShape(2.dp)
+                                                shape = RoundedCornerShape(if (ann.isReplace) 0.dp else 2.dp)
                                             )
-                                            .padding(horizontal = if (ann.isReplace) 1.dp else 4.dp, vertical = if (ann.isReplace) 0.dp else 2.dp)
+                                            .padding(horizontal = if (ann.isReplace) 0.dp else 4.dp, vertical = if (ann.isReplace) 0.dp else 2.dp),
+                                        contentAlignment = Alignment.CenterStart
                                     ) {
                                         Text(
                                             text = ann.text,
@@ -619,7 +626,7 @@ fun PdfCanvasEditor(
                                             fontStyle = if (ann.isItalic) FontStyle.Italic else FontStyle.Normal,
                                             textDecoration = if (ann.isUnderline) TextDecoration.Underline else TextDecoration.None,
                                             textAlign = textAlign,
-                                            lineHeight = (ann.fontSizePt * 1.24f * (zoomPercent / 100f) * 0.9f).sp,
+                                            lineHeight = (ann.fontSizePt * (if (ann.isReplace) 1.08f else 1.24f) * (zoomPercent / 100f) * 0.9f).sp,
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }

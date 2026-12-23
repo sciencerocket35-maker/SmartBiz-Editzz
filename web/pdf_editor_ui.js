@@ -302,10 +302,9 @@
     const fontCache = {};
 
     const pickFont = async (fontCss, bold, italic) => {
-      const css = String(fontCss || '').toLowerCase();
-      let key = 'Helvetica';
-      if (css.includes('merriweather') || css.includes('playfair') || css.includes('georgia') || css.includes('serif')) key = 'TimesRoman';
-      else if (css.includes('mono') || css.includes('courier')) key = 'Courier';
+      const key = pro && typeof pro.resolveFontFamilyKey === 'function'
+        ? pro.resolveFontFamilyKey(fontCss)
+        : 'Helvetica';
       const suffix = key === 'Courier'
         ? (bold && italic ? 'BoldOblique' : bold ? 'Bold' : italic ? 'Oblique' : '')
         : key === 'Helvetica'
@@ -408,25 +407,28 @@
           const origBoxH = Math.max(sz * 1.12, (ann.h || 0) * height);
           const boxTop = ann.y * height;
           const boxBottom = Math.max(0, height - boxTop - origBoxH);
+          const textW = cleanText ? f.widthOfTextAtSize(cleanText, sz) : 0;
           if (ann.kind === 'replace') {
             // White-safe fallback [1,1,1] guarantees backgrounds never turn dark slate
             const [br, bg, bb] = pro.hexToRgbTuple(ann.bgColor || '#FFFFFF', [1, 1, 1]);
-            const coverW = Math.max((ann.w || 0.08) * width, f.widthOfTextAtSize(cleanText || ' ', sz) + 2);
+            const desiredW = Math.max((ann.w || 0.04) * width, textW + 1);
+            const clamped = typeof pro.clampCoverBounds === 'function'
+              ? pro.clampCoverBounds(Math.max(0, x - 0.5), desiredW + 1, ann.cellLeft, ann.cellRight, width)
+              : { x: Math.max(0, x - 0.5), width: desiredW + 1 };
             outPage.drawRectangle({
-              x: Math.max(0, x - 0.5),
+              x: clamped.x,
               y: boxBottom,
-              width: coverW + 1,
+              width: clamped.width,
               height: origBoxH,
               color: rgb(br, bg, bb)
             });
           }
           if (cleanText) {
             const [r, g, b] = pro.hexToRgbTuple(ann.color || '#111827', [0.07, 0.09, 0.15]);
-            const textY = boxBottom + Math.max(0.8, (origBoxH - sz) * 0.28);
+            const textY = boxBottom + Math.max(0.8, (origBoxH - sz * 0.72) * 0.45);
             outPage.drawText(cleanText, { x, y: textY, size: sz, font: f, color: rgb(r, g, b) });
             if (ann.underline) {
-              const tw = f.widthOfTextAtSize(cleanText, sz);
-              outPage.drawLine({ start: { x, y: textY - 1.5 }, end: { x: x + tw, y: textY - 1.5 }, thickness: Math.max(0.6, sz * 0.06), color: rgb(r, g, b) });
+              outPage.drawLine({ start: { x, y: textY - 1.5 }, end: { x: x + textW, y: textY - 1.5 }, thickness: Math.max(0.6, sz * 0.06), color: rgb(r, g, b) });
             }
           }
         }

@@ -485,15 +485,32 @@ object DocumentExportManager {
                             }
                             val padX = if (ann.isReplace) 0.5f else 3f
                             val padY = if (ann.isReplace) 0.5f else 2f
-                            canvas.drawRoundRect(
-                                left - padX,
-                                top - padY,
-                                left + boxW + padX,
-                                top + layout.height + padY,
-                                if (ann.isReplace) 0f else 3f,
-                                if (ann.isReplace) 0f else 3f,
-                                bgPaint
-                            )
+                            if (ann.isReplace) {
+                                val (clLeft, clW) = PdfProLogic.clampCoverBounds(
+                                    xPx = left - 0.5f,
+                                    desiredWidthPx = boxW + 1f,
+                                    cellLeftNorm = ann.cellLeftFraction,
+                                    cellRightNorm = ann.cellRightFraction,
+                                    pageWidthPx = pageW.toFloat()
+                                )
+                                canvas.drawRect(
+                                    clLeft,
+                                    top - padY,
+                                    clLeft + clW,
+                                    top + layout.height + padY,
+                                    bgPaint
+                                )
+                            } else {
+                                canvas.drawRoundRect(
+                                    left - padX,
+                                    top - padY,
+                                    left + boxW + padX,
+                                    top + layout.height + padY,
+                                    3f,
+                                    3f,
+                                    bgPaint
+                                )
+                            }
                         }
                         canvas.save()
                         canvas.translate(left, top)

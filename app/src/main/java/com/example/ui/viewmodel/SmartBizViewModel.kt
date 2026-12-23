@@ -1192,10 +1192,12 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
             isReplace = true,
             xFraction = line.xFraction,
             yFraction = line.yFraction,
-            widthFraction = (line.widthFraction + 0.02f).coerceIn(0.06f, 1f - line.xFraction),
+            widthFraction = line.cellRightFraction?.let { cr ->
+                (line.widthFraction + 0.004f).coerceIn(0.015f, (cr - line.xFraction).coerceAtLeast(0.015f))
+            } ?: (line.widthFraction + 0.01f).coerceIn(0.02f, 1f - line.xFraction),
             heightFraction = line.heightFraction.coerceAtLeast(0.018f),
             text = line.text,
-            fontKey = cur.fontKey,
+            fontKey = line.fontKey,
             fontSizePt = initialSize,
             textColorArgb = safeInk,
             backgroundColorArgb = safeBg,
@@ -1204,12 +1206,14 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
             isUnderline = false,
             alignment = EditorAlign.LEFT,
             origText = line.text,
-            origFontKey = cur.fontKey,
+            origFontKey = line.fontKey,
             origFontSizePt = initialSize,
             origTextColorArgb = safeInk,
             origIsBold = line.isBold,
             origIsItalic = line.isItalic,
-            origIsUnderline = false
+            origIsUnderline = false,
+            cellLeftFraction = line.cellLeftFraction,
+            cellRightFraction = line.cellRightFraction
         )
         _formatState.value = cur.copy(pdfAnnotations = cur.pdfAnnotations + newAnn)
         _selectedAnnotationId.value = newAnn.id
@@ -1555,22 +1559,26 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
                         isReplace = true,
                         xFraction = m.line.xFraction,
                         yFraction = m.line.yFraction,
-                        widthFraction = (m.line.widthFraction + 0.02f).coerceIn(0.06f, 1f - m.line.xFraction),
+                        widthFraction = m.line.cellRightFraction?.let { cr ->
+                            (m.line.widthFraction + 0.004f).coerceIn(0.015f, (cr - m.line.xFraction).coerceAtLeast(0.015f))
+                        } ?: (m.line.widthFraction + 0.01f).coerceIn(0.02f, 1f - m.line.xFraction),
                         heightFraction = m.line.heightFraction.coerceAtLeast(0.018f),
                         text = replaced,
-                        fontKey = cur.fontKey,
+                        fontKey = m.line.fontKey,
                         fontSizePt = initialSize,
                         textColorArgb = safeInk,
                         backgroundColorArgb = safeBg,
                         isBold = m.line.isBold,
                         isItalic = m.line.isItalic,
                         origText = m.line.text,
-                        origFontKey = cur.fontKey,
+                        origFontKey = m.line.fontKey,
                         origFontSizePt = initialSize,
                         origTextColorArgb = safeInk,
                         origIsBold = m.line.isBold,
                         origIsItalic = m.line.isItalic,
-                        origIsUnderline = false
+                        origIsUnderline = false,
+                        cellLeftFraction = m.line.cellLeftFraction,
+                        cellRightFraction = m.line.cellRightFraction
                     )
                 )
             }

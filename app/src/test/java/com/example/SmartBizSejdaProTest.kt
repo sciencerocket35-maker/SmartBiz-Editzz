@@ -281,5 +281,88 @@ class SmartBizSejdaProTest {
         assertEquals(true, restored.origIsBold)
         assertFalse(PdfProLogic.isReplaceAnnotationModified(restored))
     }
+
+    @Test
+    fun resolveFontKeyFromPdfName_neverConfusesSansSerifWithSerif() {
+        assertEquals("inter", PdfProLogic.resolveFontKeyFromPdfName("Inter, sans-serif"))
+        assertEquals("inter", PdfProLogic.resolveFontKeyFromPdfName("Helvetica, Arial, sans-serif"))
+        assertEquals("inter", PdfProLogic.resolveFontKeyFromPdfName("BCDFEE+Calibri-Bold"))
+        assertEquals("merriweather", PdfProLogic.resolveFontKeyFromPdfName("Times-Roman"))
+        assertEquals("merriweather", PdfProLogic.resolveFontKeyFromPdfName("Georgia, serif"))
+        assertEquals("mono", PdfProLogic.resolveFontKeyFromPdfName("Courier New, monospace"))
+    }
+
+    @Test
+    fun groupGlyphsIntoLines_splitsNarrowGapAcrossVerticalTableDivider() {
+        val w = 300
+        val h = 100
+        val white = 0xFFFFFFFF.toInt()
+        val lineCol = 0xFF333333.toInt()
+        val pixels = IntArray(w * h) { white }
+        // Draw a crisp vertical table divider at x = 36 spanning rows y = 5..95
+        for (y in 5..95) {
+            pixels[y * w + 36] = lineCol
+        }
+        val spans = listOf(
+            // Narrow gap of only 12px (well below 2.2 * 12 = 26.4px), separated by vertical line at x=36!
+            PdfRawGlyphSpan("1", leftPx = 16f, topPx = 40f, widthPx = 12f, heightPx = 12f, baselinePx = 52f, fontSizePt = 11f),
+            PdfRawGlyphSpan("ESSTEE-Hydraulic", leftPx = 40f, topPx = 40f, widthPx = 95f, heightPx = 12f, baselinePx = 52f, fontSizePt = 11f, isBold = true),
+            PdfRawGlyphSpan("shock", leftPx = 140f, topPx = 40f, widthPx = 32f, heightPx = 12f, baselinePx = 52f, fontSizePt = 11f, isBold = true),
+            PdfRawGlyphSpan("Absorbers", leftPx = 177f, topPx = 40f, widthPx = 55f, heightPx = 12f, baselinePx = 52f, fontSizePt = 11f, isBold = true)
+        )
+        val lines = PdfProLogic.groupGlyphsIntoLines(spans, w.toFloat(), h.toFloat(), pixels, w, h)
+        assertEquals(2, lines.size)
+        assertEquals("1", lines[0].text)
+        assertEquals("ESSTEE-Hydraulic shock Absorbers", lines[1].text)
+        assertTrue((lines[0].cellRightFraction ?: 1f) < 36f / w)
+        assertTrue((lines[1].cellLeftFraction ?: 0f) > 36f / w)
+    }
+
+    @Test
+    fun clampCoverBounds_stopsStrictlyBeforeVerticalDivider() {
+        val (clX, clW) = PdfProLogic.clampCoverBounds(
+            xPx = 10f,
+            desiredWidthPx = 220f,
+            cellLeftNorm = 0.01f,
+            cellRightNorm = 0.12f,
+            pageWidthPx = 500f
+        )
+        assertEquals(10f, clX, 0.01f)
+        // Right edge must stop before 0.12 * 500 = 60px
+        assertTrue(clX + clW < 60f)
+    }
+
+    @Test
+    fun pdfTextAnnotation_jsonRoundTripPreservesCellBounds() {
+        val original = DocumentFormatState(
+            pdfAnnotations = listOf(
+                PdfTextAnnotation(
+                    id = "cell1",
+                    isReplace = true,
+                    text = "2",
+                    cellLeftFraction = 0.04f,
+                    cellRightFraction = 0.11f
+                )
+            )
+        )
+        val restored = DocumentFormatState.fromJsonString(original.toJsonString()).pdfAnnotations.first()
+        assertEquals(0.04f, restored.cellLeftFraction ?: -1f, 0.0001f)
+        assertEquals(0.11f, restored.cellRightFraction ?: -1f, 0.0001f)
+    }
+
+    @Test
+    fun findVerticalDividerX_rejectsSolidDarkBannerEdge() {
+        val w = 200
+        val h = 80
+        val pixels = IntArray(w * h) { 0xFFFFFFFF.toInt() }
+        for (y in 10..70) {
+            for (x in 40..60) {
+                pixels[y * w + x] = 0xFF141414.toInt()
+            }
+        }
+        assertEquals(-1, PdfProLogic.findVerticalDividerX(pixels, w, h, 38f, 62f, 30f, 45f))
+    }
 }
+
+
 

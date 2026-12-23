@@ -1,18 +1,195 @@
 (function (global) {
   'use strict';
 
+  function resolveFontFamilyKey(fontCssOrName) {
+    const css = String(fontCssOrName || '').toLowerCase();
+    if (!css) return 'Helvetica';
+    if (css.includes('mono') || css.includes('courier') || css.includes('consolas') || css.includes('menlo')) {
+      return 'Courier';
+    }
+    // Check sans-serif BEFORE serif so "Inter, sans-serif" never matches "serif"
+    if (
+      css.includes('sans-serif') ||
+      css.includes('sans') ||
+      css.includes('helvetica') ||
+      css.includes('arial') ||
+      css.includes('inter') ||
+      css.includes('roboto') ||
+      css.includes('calibri') ||
+      css.includes('verdana') ||
+      css.includes('tahoma') ||
+      css.includes('segoe') ||
+      css.includes('noto')
+    ) {
+      return 'Helvetica';
+    }
+    if (
+      css.includes('merriweather') ||
+      css.includes('playfair') ||
+      css.includes('georgia') ||
+      css.includes('times') ||
+      css.includes('garamond') ||
+      css.includes('cambria') ||
+      css.includes('palatino') ||
+      css.includes('serif')
+    ) {
+      return 'TimesRoman';
+    }
+    return 'Helvetica';
+  }
+
+  function detectCssFontFamily(pdfFontName, styleFontFamily) {
+    const combined = `${pdfFontName || ''} ${styleFontFamily || ''}`.trim();
+    const key = resolveFontFamilyKey(combined);
+    if (key === 'Courier') return 'Courier New, monospace';
+    if (key === 'TimesRoman') return 'Georgia, Times New Roman, serif';
+    return 'Helvetica, Arial, sans-serif';
+  }
+
+  function _isRuleInk(rgbaData, w, h, x, y) {
+    if (x < 0 || y < 0 || x >= w || y >= h) return false;
+    const idx = (y * w + x) * 4;
+    const a = rgbaData[idx + 3];
+    if (a < 180) return false;
+    const r = rgbaData[idx];
+    const g = rgbaData[idx + 1];
+    const b = rgbaData[idx + 2];
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return lum <= 0.72;
+  }
+
+  function _isVerticalRuleAt(rgbaData, w, h, x, yTopPx, yBotPx) {
+    if (x < 1 || x >= w - 1) return false;
+    const rowH = Math.max(8, yBotPx - yTopPx);
+    const rTop = Math.max(0, Math.floor(yTopPx));
+    const rBot = Math.min(h - 1, Math.ceil(yBotPx));
+    if (rBot <= rTop) return false;
+
+    const extLen = Math.max(4, Math.floor(rowH * 0.55));
+    const aTop = Math.max(0, rTop - extLen);
+    const aBot = Math.max(0, rTop - 1);
+    const bTop = Math.min(h - 1, rBot + 1);
+    const bBot = Math.min(h - 1, rBot + extLen);
+
+    let inHits = 0, inTotal = 0;
+    for (let y = rTop; y <= rBot; y++) {
+      inTotal++;
+      if (_isRuleInk(rgbaData, w, h, x, y)) inHits++;
+    }
+    if (inTotal === 0 || inHits / inTotal < 0.72) return false;
+
+    let upHits = 0, upTotal = 0;
+    for (let y = aTop; y <= aBot; y++) {
+      upTotal++;
+      if (_isRuleInk(rgbaData, w, h, x, y)) upHits++;
+    }
+    let dnHits = 0, dnTotal = 0;
+    for (let y = bTop; y <= bBot; y++) {
+      dnTotal++;
+      if (_isRuleInk(rgbaData, w, h, x, y)) dnHits++;
+    }
+
+    const upSolid = upTotal >= 3 && upHits / upTotal >= 0.70;
+    const dnSolid = dnTotal >= 3 && dnHits / dnTotal >= 0.70;
+    if (!upSolid && !dnSolid) return false;
+
+    // Ensure it is a thin vertical line (bright on both sides at +/-5px), not a filled banner/logo edge
+    const testY = upSolid ? Math.floor((aTop + aBot) / 2) : Math.floor((bTop + bBot) / 2);
+    const leftOffset = Math.max(0, x - 5);
+    const rightOffset = Math.min(w - 1, x + 5);
+    if (_isRuleInk(rgbaData, w, h, leftOffset, testY) || _isRuleInk(rgbaData, w, h, rightOffset, testY)) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Finds the first continuous vertical divider line x between xStartPx and xEndPx.
+   * Returns -1 if no divider is present.
+   */
+  function findVerticalDividerX(rgbaData, width, height, xStartPx, xEndPx, yTopPx, yBotPx) {
+    const w = Math.floor(Number(width) || 0);
+    const h = Math.floor(Number(height) || 0);
+    if (!rgbaData || w <= 2 || h <= 2 || rgbaData.length < w * h * 4) return -1;
+    const sx = Math.max(1, Math.floor(xStartPx));
+    const ex = Math.min(w - 2, Math.ceil(xEndPx));
+    if (ex < sx) return -1;
+    for (let x = sx; x <= ex; x++) {
+      if (_isVerticalRuleAt(rgbaData, w, h, x, yTopPx, yBotPx)) return x;
+    }
+    return -1;
+  }
+
+  /**
+   * Scans outward from a line bbox to locate its enclosing vertical table cell borders.
+   * Returns normalized { cellLeft, cellRight } (null when no vertical line exists on that side).
+   */
+  function findCellHorizontalBounds(rgbaData, width, height, xNorm, yNorm, wNorm, hNorm) {
+    const w = Math.floor(Number(width) || 0);
+    const h = Math.floor(Number(height) || 0);
+    if (!rgbaData || w <= 2 || h <= 2 || rgbaData.length < w * h * 4) {
+      return { cellLeft: null, cellRight: null };
+    }
+    const x0 = Math.max(1, Math.floor(xNorm * w));
+    const x1 = Math.min(w - 2, Math.ceil((xNorm + wNorm) * w));
+    const y0 = Math.max(0, Math.floor(yNorm * h));
+    const y1 = Math.min(h - 1, Math.ceil((yNorm + hNorm) * h));
+
+    let cellLeft = null;
+    const leftLimit = Math.max(1, x0 - Math.floor(w * 0.25));
+    for (let x = x0 - 1; x >= leftLimit; x--) {
+      if (_isVerticalRuleAt(rgbaData, w, h, x, y0, y1)) {
+        cellLeft = (x + 1) / w;
+        break;
+      }
+    }
+
+    let cellRight = null;
+    const rightLimit = Math.min(w - 2, x1 + Math.floor(w * 0.45));
+    for (let x = x1 + 1; x <= rightLimit; x++) {
+      if (_isVerticalRuleAt(rgbaData, w, h, x, y0, y1)) {
+        cellRight = Math.max(cellLeft !== null ? cellLeft : 0, (x - 1) / w);
+        break;
+      }
+    }
+    return { cellLeft, cellRight };
+  }
+
+  function clampCoverBounds(xPx, desiredWidthPx, cellLeftNorm, cellRightNorm, pageWidthPx) {
+    const pw = Math.max(1, Number(pageWidthPx) || 1);
+    let left = Math.max(0, Number(xPx) || 0);
+    let right = Math.min(pw, left + Math.max(0, Number(desiredWidthPx) || 0));
+    if (typeof cellLeftNorm === 'number' && Number.isFinite(cellLeftNorm) && cellLeftNorm > 0) {
+      const minLeft = cellLeftNorm * pw + 0.5;
+      if (left < minLeft) left = Math.min(minLeft, right);
+    }
+    if (typeof cellRightNorm === 'number' && Number.isFinite(cellRightNorm) && cellRightNorm > 0) {
+      const maxRight = cellRightNorm * pw - 0.8;
+      if (maxRight > left) {
+        right = Math.min(right, maxRight);
+      }
+    }
+    return { x: left, width: Math.max(0, right - left) };
+  }
+
   /**
    * Pure PDF text-line grouper.
    * Clusters adjacent pdf.js text spans sharing the same baseline while keeping
-   * multi-column cells separated whenever horizontal gap exceeds ~2.2x font height.
+   * multi-column cells separated whenever a vertical divider line appears between
+   * spans OR horizontal gap exceeds ~2.2x font height.
    *
-   * @param {Array<{str:string, leftPx:number, topPx:number, widthPx:number, heightPx:number, baselinePx:number, ptSize:number, bold:boolean, italic:boolean, fontName?:string}>} spans
+   * @param {Array<{str:string, leftPx:number, topPx:number, widthPx:number, heightPx:number, baselinePx:number, ptSize:number, bold:boolean, italic:boolean, fontName?:string, fontFamily?:string}>} spans
    * @param {number} viewportWidth
    * @param {number} viewportHeight
+   * @param {{rgbaData?:Uint8ClampedArray, width?:number, height?:number}=} pixelOpts
    */
-  function groupSpansIntoLines(spans, viewportWidth, viewportHeight) {
+  function groupSpansIntoLines(spans, viewportWidth, viewportHeight, pixelOpts) {
     const wTotal = Math.max(1, Number(viewportWidth) || 1);
     const hTotal = Math.max(1, Number(viewportHeight) || 1);
+    const rgba = pixelOpts && pixelOpts.rgbaData ? pixelOpts.rgbaData : null;
+    const pixW = pixelOpts ? Math.floor(Number(pixelOpts.width) || wTotal) : 0;
+    const pixH = pixelOpts ? Math.floor(Number(pixelOpts.height) || hTotal) : 0;
+
     const valid = (spans || [])
       .filter((s) => s && typeof s.str === 'string' && s.str.trim().length > 0)
       .map((s) => ({
@@ -26,7 +203,8 @@
         ptSize: Math.max(7, Math.min(48, Number(s.ptSize) || 12)),
         bold: Boolean(s.bold),
         italic: Boolean(s.italic),
-        fontName: s.fontName || ''
+        fontName: s.fontName || '',
+        fontFamily: s.fontFamily || ''
       }))
       .sort((a, b) => a.baselinePx - b.baselinePx || a.leftPx - b.leftPx);
 
@@ -53,7 +231,7 @@
       }
     }
 
-    // Split each baseline row into column-aware line groups
+    // Split each baseline row into column-aware line groups (respecting vertical dividers!)
     const lines = [];
     for (const row of rows) {
       row.items.sort((a, b) => a.leftPx - b.leftPx);
@@ -70,15 +248,37 @@
             ptSize: sp.ptSize,
             boldCount: sp.bold ? 1 : 0,
             italicCount: sp.italic ? 1 : 0,
-            fontName: sp.fontName
+            fontName: sp.fontName,
+            fontFamily: sp.fontFamily,
+            leftDividerNorm: null,
+            rightDividerNorm: null
           };
           continue;
         }
         const refH = Math.max(current.heightPx, sp.heightPx);
         const gap = sp.leftPx - current.rightPx;
         const sizeRatio = Math.max(current.ptSize, sp.ptSize) / Math.max(1, Math.min(current.ptSize, sp.ptSize));
-        const shouldBreak = gap > refH * 2.2 || sizeRatio > 1.45;
+        let divX = -1;
+        if (rgba && pixW > 2 && pixH > 2 && sp.leftPx > current.leftPx + 4) {
+          const scanStart = Math.max(1, current.rightPx - 1);
+          const scanEnd = Math.min(pixW - 2, sp.leftPx + 1);
+          if (scanEnd >= scanStart) {
+            const scaleX = pixW / wTotal;
+            const scaleY = pixH / hTotal;
+            divX = findVerticalDividerX(
+              rgba, pixW, pixH,
+              scanStart * scaleX,
+              scanEnd * scaleX,
+              Math.min(current.topPx, sp.topPx) * scaleY,
+              Math.max(current.bottomPx, sp.bottomPx) * scaleY
+            );
+          }
+        }
+        const shouldBreak = divX >= 0 || gap > refH * 2.2 || sizeRatio > 1.45;
         if (shouldBreak) {
+          if (divX >= 0) {
+            current.rightDividerNorm = Math.max(0, (divX - 1) / pixW);
+          }
           lines.push(finalizeLine(current, wTotal, hTotal));
           current = {
             parts: [sp],
@@ -90,7 +290,10 @@
             ptSize: sp.ptSize,
             boldCount: sp.bold ? 1 : 0,
             italicCount: sp.italic ? 1 : 0,
-            fontName: sp.fontName
+            fontName: sp.fontName,
+            fontFamily: sp.fontFamily,
+            leftDividerNorm: divX >= 0 ? Math.min(1, (divX + 1) / pixW) : null,
+            rightDividerNorm: null
           };
         } else {
           current.parts.push(sp);
@@ -124,8 +327,11 @@
     text = text.replace(/\s{2,}/g, ' ').trim();
     const x = Math.max(0, Math.min(0.96, group.leftPx / wTotal));
     const y = Math.max(0, Math.min(0.96, group.topPx / hTotal));
-    const w = Math.max(0.02, Math.min(1 - x, (group.rightPx - group.leftPx + 4) / wTotal));
-    const h = Math.max(0.014, Math.min(1 - y, (group.bottomPx - group.topPx + 2) / hTotal));
+    let w = Math.max(0.015, Math.min(1 - x, (group.rightPx - group.leftPx + 1) / wTotal));
+    if (group.rightDividerNorm !== null && group.rightDividerNorm > x) {
+      w = Math.max(0.012, Math.min(w, group.rightDividerNorm - x));
+    }
+    const h = Math.max(0.014, Math.min(1 - y, (group.bottomPx - group.topPx) / hTotal));
     return {
       text,
       x,
@@ -135,7 +341,10 @@
       size: Math.round(group.ptSize * 10) / 10,
       bold: group.boldCount >= Math.ceil(group.parts.length / 2),
       italic: group.italicCount >= Math.ceil(group.parts.length / 2),
-      fontName: group.fontName
+      fontName: group.fontName,
+      fontFamily: detectCssFontFamily(group.fontName, group.fontFamily),
+      cellLeft: group.leftDividerNorm,
+      cellRight: group.rightDividerNorm
     };
   }
 
@@ -416,6 +625,11 @@
   }
 
   const api = {
+    resolveFontFamilyKey,
+    detectCssFontFamily,
+    findVerticalDividerX,
+    findCellHorizontalBounds,
+    clampCoverBounds,
     groupSpansIntoLines,
     normalizeHexColor,
     sampleMedianBackgroundHex,

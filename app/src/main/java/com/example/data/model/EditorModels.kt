@@ -237,7 +237,9 @@ data class PdfTextAnnotation(
     val origTextColorArgb: Long? = null,
     val origIsBold: Boolean? = null,
     val origIsItalic: Boolean? = null,
-    val origIsUnderline: Boolean? = null
+    val origIsUnderline: Boolean? = null,
+    val cellLeftFraction: Float? = null,
+    val cellRightFraction: Float? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -264,6 +266,8 @@ data class PdfTextAnnotation(
         origIsBold?.let { put("oB", it) }
         origIsItalic?.let { put("oI", it) }
         origIsUnderline?.let { put("oU", it) }
+        cellLeftFraction?.let { put("cL", it.toDouble()) }
+        cellRightFraction?.let { put("cR", it.toDouble()) }
     }
 
     companion object {
@@ -291,7 +295,9 @@ data class PdfTextAnnotation(
             origTextColorArgb = if (obj.has("oC")) obj.optLong("oC") else null,
             origIsBold = if (obj.has("oB")) obj.optBoolean("oB") else null,
             origIsItalic = if (obj.has("oI")) obj.optBoolean("oI") else null,
-            origIsUnderline = if (obj.has("oU")) obj.optBoolean("oU") else null
+            origIsUnderline = if (obj.has("oU")) obj.optBoolean("oU") else null,
+            cellLeftFraction = if (obj.has("cL")) obj.optDouble("cL").toFloat() else null,
+            cellRightFraction = if (obj.has("cR")) obj.optDouble("cR").toFloat() else null
         )
     }
 }

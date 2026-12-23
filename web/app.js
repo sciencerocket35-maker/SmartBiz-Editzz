@@ -729,6 +729,27 @@
   }
 
   let selectedPdfAnnId = null;
+  let ribbonSnapshot = null;
+
+  function captureRibbonSnapshot() {
+    if (ribbonSnapshot) return;
+    ribbonSnapshot = {
+      font: $('ctrl-font').value,
+      size: $('ctrl-size').value,
+      color: $('ctrl-fg-color').value
+    };
+  }
+
+  function restoreRibbonSnapshot() {
+    if (!ribbonSnapshot) return;
+    if ($('ctrl-font')) $('ctrl-font').value = ribbonSnapshot.font;
+    if ($('ctrl-size')) $('ctrl-size').value = ribbonSnapshot.size;
+    if ($('ctrl-fg-color')) {
+      $('ctrl-fg-color').value = ribbonSnapshot.color;
+      $('fg-swatch-bar').style.background = ribbonSnapshot.color;
+    }
+    ribbonSnapshot = null;
+  }
 
   function cleanupUntouchedReplaceAnns(keepAnnId) {
     if (!activeDoc || !Array.isArray(activeDoc.annotations) || !window.SmartBizPdfPro) return;
@@ -750,7 +771,20 @@
 
   function syncRibbonToSelectedPdfAnn(ann) {
     if (!ann) return;
-    if (ann.font) $('ctrl-font').value = ann.font;
+    captureRibbonSnapshot();
+    if (ann.font && $('ctrl-font')) {
+      const fontEl = $('ctrl-font');
+      if ([...fontEl.options].some((o) => o.value === ann.font)) {
+        fontEl.value = ann.font;
+      } else if (window.SmartBizPdfPro && typeof window.SmartBizPdfPro.resolveFontFamilyKey === 'function') {
+        const key = window.SmartBizPdfPro.resolveFontFamilyKey(ann.font);
+        fontEl.value = key === 'TimesRoman'
+          ? 'Merriweather, Georgia, serif'
+          : key === 'Courier'
+            ? "'JetBrains Mono', monospace"
+            : 'Inter, sans-serif';
+      }
+    }
     const roundedSz = Math.max(8, Math.min(72, Math.round(Number(ann.size) || 12)));
     if (![...sizeSelect.options].some((o) => Number(o.value) === roundedSz)) {
       const opt = document.createElement('option');
@@ -760,8 +794,9 @@
     }
     sizeSelect.value = String(roundedSz);
     if (ann.color) {
-      $('ctrl-fg-color').value = ann.color;
-      $('fg-swatch-bar').style.background = ann.color;
+      const normCol = window.SmartBizPdfPro ? window.SmartBizPdfPro.normalizeHexColor(ann.color, '#111827') : ann.color;
+      $('ctrl-fg-color').value = normCol;
+      $('fg-swatch-bar').style.background = normCol;
     }
   }
 
@@ -957,6 +992,7 @@
     }
     const nextTxt = pro.replaceLineText(match.line.text, query, repStr, caseSens);
     if (nextTxt === match.line.text) return false;
+    const detectedFont = match.line.fontFamily || 'Helvetica, Arial, sans-serif';
     activeDoc.annotations.push({
       id: uid(),
       page: match.pageIdx + 1,
@@ -966,6 +1002,8 @@
       y: match.line.y,
       w: match.line.w,
       h: match.line.h,
+      cellLeft: typeof match.line.cellLeft === 'number' ? match.line.cellLeft : null,
+      cellRight: typeof match.line.cellRight === 'number' ? match.line.cellRight : null,
       text: nextTxt,
       origText: match.line.text,
       color: match.line.inkColor || '#111827',
@@ -974,13 +1012,13 @@
       bold: Boolean(match.line.bold),
       italic: Boolean(match.line.italic),
       underline: false,
-      font: 'Inter, sans-serif',
+      font: detectedFont,
       origColor: match.line.inkColor || '#111827',
       origSize: match.line.size || 12,
       origBold: Boolean(match.line.bold),
       origItalic: Boolean(match.line.italic),
       origUnderline: false,
-      origFont: 'Inter, sans-serif'
+      origFont: detectedFont
     });
     return true;
   }
@@ -1131,7 +1169,8 @@
         ptSize: Math.max(7, Math.min(48, fontHeightPx / viewport.scale)),
         bold: /bold|black|heavy|semibold/i.test(item.fontName || ''),
         italic: /italic|oblique/i.test(item.fontName || ''),
-        fontName: item.fontName || ''
+        fontName: item.fontName || '',
+        fontFamily: textContent.styles?.[item.fontName]?.fontFamily || ''
       });
     });
     const grouped = pro.groupSpansIntoLines(spans, viewport.width, viewport.height);
@@ -1303,20 +1342,27 @@
           ptSize: Math.max(7, Math.min(48, fontHeightPx / viewport.scale)),
           bold: /bold|black|heavy|semibold/i.test(item.fontName || ''),
           italic: /italic|oblique/i.test(item.fontName || ''),
-          fontName: item.fontName || ''
+          fontName: item.fontName || '',
+          fontFamily: textContent.styles?.[item.fontName]?.fontFamily || ''
         });
       });
 
       const bufW = ctx.canvas.width;
       const bufH = ctx.canvas.height;
-      const lines = pro.groupSpansIntoLines(spans, bufW, bufH);
       let imgData = null;
       try { imgData = ctx.getImageData(0, 0, bufW, bufH); } catch {}
       const rgbaData = imgData ? imgData.data : null;
       const sampleW = imgData ? imgData.width : bufW;
       const sampleH = imgData ? imgData.height : bufH;
 
+      const lines = pro.groupSpansIntoLines(spans, bufW, bufH, rgbaData ? { rgbaData, width: sampleW, height: sampleH } : undefined);
+
       lines.forEach((ln) => {
+        if (rgbaData) {
+          const bounds = pro.findCellHorizontalBounds(rgbaData, sampleW, sampleH, ln.x, ln.y, ln.w, ln.h);
+          if (ln.cellLeft === null && bounds.cellLeft !== null) ln.cellLeft = bounds.cellLeft;
+          if (ln.cellRight === null && bounds.cellRight !== null) ln.cellRight = bounds.cellRight;
+        }
         const bgHex = rgbaData
           ? pro.sampleMedianBackgroundHex(rgbaData, sampleW, sampleH, ln.x, ln.y, ln.w, ln.h)
           : '#FFFFFF';
@@ -1353,6 +1399,7 @@
             return;
           }
           const annId = uid();
+          const detectedFont = ln.fontFamily || 'Helvetica, Arial, sans-serif';
           const newAnn = {
             id: annId,
             page: pdfPageNum,
@@ -1362,6 +1409,8 @@
             y: ln.y,
             w: ln.w,
             h: ln.h,
+            cellLeft: typeof ln.cellLeft === 'number' ? ln.cellLeft : null,
+            cellRight: typeof ln.cellRight === 'number' ? ln.cellRight : null,
             text: ln.text,
             origText: ln.text,
             color: inkHex,
@@ -1375,8 +1424,8 @@
             origItalic: ln.italic,
             underline: false,
             origUnderline: false,
-            font: 'Inter, sans-serif',
-            origFont: 'Inter, sans-serif'
+            font: detectedFont,
+            origFont: detectedFont
           };
           activeDoc.annotations.push(newAnn);
           selectedPdfAnnId = annId;
@@ -1502,9 +1551,25 @@
     window.addEventListener('pointerup', onUp);
   });
 
+  $('pdf-text-layer')?.addEventListener('click', (e) => {
+    if (e.target !== $('pdf-text-layer') || !selectedPdfAnnId) return;
+    cleanupUntouchedReplaceAnns(null);
+    selectedPdfAnnId = null;
+    restoreRibbonSnapshot();
+    renderPdfAnnotations();
+  });
+
   $('pdf-overlay-layer').addEventListener('click', (e) => {
     if (e.target !== $('pdf-overlay-layer') || !activeDoc) return;
-    if (!isPlacementTool(activePdfTool)) return;
+    if (!isPlacementTool(activePdfTool)) {
+      if (selectedPdfAnnId) {
+        cleanupUntouchedReplaceAnns(null);
+        selectedPdfAnnId = null;
+        restoreRibbonSnapshot();
+        renderPdfAnnotations();
+      }
+      return;
+    }
     const lp = currentLogicalPage();
     if (!lp) return;
     const rect = $('pdf-overlay-layer').getBoundingClientRect();
@@ -1609,38 +1674,58 @@
         return;
       }
       let el;
+      let textEl = null;
       const isText = ann.kind === 'text' || ann.kind === 'replace';
       if (isText) {
         if (window.SmartBizPdfPro) window.SmartBizPdfPro.sanitizeAnnotationColors(ann);
         el = document.createElement('div');
         el.className = 'pdf-ann-box' + (ann.kind === 'replace' ? ' is-replace' : '');
         if (ann.kind === 'replace' && ann.bgColor) el.style.background = ann.bgColor;
-        el.contentEditable = 'true';
-        el.spellcheck = false;
-        el.textContent = ann.text;
         el.style.left = (ann.x * 100) + '%';
         el.style.top = (ann.y * 100) + '%';
-        if (ann.kind === 'replace' && ann.w) {
-          el.style.minWidth = (ann.w * 100) + '%';
-          el.style.minHeight = ((ann.h || 0.018) * 100) + '%';
+        if (ann.kind === 'replace') {
+          if (ann.w) el.style.minWidth = (ann.w * 100) + '%';
+          if (ann.h) el.style.height = (ann.h * 100) + '%';
+          if (typeof ann.cellRight === 'number' && ann.cellRight > ann.x) {
+            el.style.maxWidth = Math.max(1.2, (ann.cellRight - ann.x) * 100) + '%';
+          }
         }
         el.style.color = ann.color || '#111827';
         el.style.fontSize = Math.max(9, (ann.size || 12) * scaleFactor) + 'px';
         el.style.fontWeight = ann.bold ? '700' : '400';
         el.style.fontStyle = ann.italic ? 'italic' : 'normal';
         el.style.textDecoration = ann.underline ? 'underline' : 'none';
-        el.style.fontFamily = ann.font || 'Inter, sans-serif';
+        el.style.fontFamily = ann.font || 'Helvetica, Arial, sans-serif';
         if (selectedPdfAnnId === ann.id) el.classList.add('is-selected');
-        el.addEventListener('input', () => {
-          let txt = '';
-          el.childNodes.forEach((n) => {
-            if (n.nodeType === 1 && (n.classList.contains('mark-del') || n.classList.contains('pdf-mini-bar'))) return;
-            txt += n.textContent || '';
-          });
-          ann.text = txt;
+
+        // Dedicated inner editable span — toolbar buttons & × live OUTSIDE so they can never leak into text!
+        textEl = document.createElement('span');
+        textEl.className = 'pdf-ann-text';
+        textEl.contentEditable = 'true';
+        textEl.spellcheck = false;
+        textEl.textContent = ann.text;
+        textEl.addEventListener('input', () => {
+          ann.text = textEl.textContent || '';
           saveStore();
         });
-        el.addEventListener('blur', () => {
+        textEl.addEventListener('keydown', (ev) => {
+          if (ann.kind === 'replace' && ev.key === 'Enter') {
+            ev.preventDefault();
+            textEl.blur();
+          } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            if (ann.kind === 'replace' && !window.SmartBizPdfPro.isReplaceAnnotationModified(ann)) {
+              activeDoc.annotations = activeDoc.annotations.filter((x) => x.id !== ann.id);
+              selectedPdfAnnId = null;
+              restoreRibbonSnapshot();
+              saveStore();
+              renderPdfAnnotations();
+            } else {
+              textEl.blur();
+            }
+          }
+        });
+        textEl.addEventListener('blur', () => {
           // Wait briefly so toolbar clicks (B/I/A-/A+/color) don't discard mid-interaction
           setTimeout(() => {
             if (!activeDoc || !window.SmartBizPdfPro) return;
@@ -1648,12 +1733,17 @@
             if (active && (el.contains(active) || active.closest?.('.ribbon, .pdf-mini-bar, .find-panel'))) return;
             if (ann.kind === 'replace' && !window.SmartBizPdfPro.isReplaceAnnotationModified(ann)) {
               activeDoc.annotations = activeDoc.annotations.filter((x) => x.id !== ann.id);
-              if (selectedPdfAnnId === ann.id) selectedPdfAnnId = null;
+              if (selectedPdfAnnId === ann.id) {
+                selectedPdfAnnId = null;
+                restoreRibbonSnapshot();
+              }
               saveStore();
               renderPdfAnnotations();
             }
           }, 180);
         });
+        el.appendChild(textEl);
+
         const selectBox = (ev) => {
           ev.stopPropagation();
           if (selectedPdfAnnId !== ann.id) {
@@ -1688,7 +1778,10 @@
       del.contentEditable = 'false';
       del.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        if (selectedPdfAnnId === ann.id) selectedPdfAnnId = null;
+        if (selectedPdfAnnId === ann.id) {
+          selectedPdfAnnId = null;
+          restoreRibbonSnapshot();
+        }
         activeDoc.annotations = activeDoc.annotations.filter((x) => x.id !== ann.id);
         saveStore();
         renderPdfAnnotations();
@@ -1697,7 +1790,7 @@
 
       if (isText && selectedPdfAnnId === ann.id) {
         const bar = document.createElement('div');
-        bar.className = 'pdf-mini-bar';
+        bar.className = 'pdf-mini-bar' + (ann.y > 0.78 ? ' flip-up' : '');
         bar.contentEditable = 'false';
         bar.addEventListener('pointerdown', (ev) => ev.stopPropagation());
         bar.addEventListener('click', (ev) => ev.stopPropagation());
@@ -1728,7 +1821,7 @@
         const colorInp = document.createElement('input');
         colorInp.type = 'color';
         colorInp.title = 'Text color';
-        colorInp.value = ann.color || '#111827';
+        colorInp.value = window.SmartBizPdfPro ? window.SmartBizPdfPro.normalizeHexColor(ann.color, '#111827') : (ann.color || '#111827');
         colorInp.addEventListener('input', (ev) => {
           ann.color = ev.target.value;
           el.style.color = ann.color;
@@ -1742,6 +1835,7 @@
         bar.appendChild(sep);
         bar.appendChild(mkBtn('Revert', ann.kind === 'replace' ? 'Revert to original text' : 'Delete box', false, () => {
           selectedPdfAnnId = null;
+          restoreRibbonSnapshot();
           activeDoc.annotations = activeDoc.annotations.filter((x) => x.id !== ann.id);
           saveStore();
           renderPdfAnnotations();
@@ -1751,7 +1845,7 @@
 
       el.addEventListener('pointerdown', (ev) => {
         if (ev.target === del || ev.target.closest?.('.pdf-mini-bar')) return;
-        if (isText && (activePdfTool === 'edit_text' || document.activeElement === el)) return;
+        if (isText && (activePdfTool === 'edit_text' || ev.target === textEl || document.activeElement === textEl)) return;
         const frameRect = layer.getBoundingClientRect();
         const startX = ev.clientX;
         const startY = ev.clientY;
@@ -1773,17 +1867,13 @@
       });
       layer.appendChild(el);
 
-      if (pendingFocusAnnId === ann.id) {
+      if (pendingFocusAnnId === ann.id && textEl) {
         pendingFocusAnnId = null;
         setTimeout(() => {
-          el.focus();
+          textEl.focus();
           try {
             const range = document.createRange();
-            range.selectNodeContents(el);
-            // Exclude the delete button text
-            if (el.firstChild && el.firstChild.nodeType === 3) {
-              range.setEnd(el.firstChild, el.firstChild.length);
-            }
+            range.selectNodeContents(textEl);
             const sel = window.getSelection();
             sel.removeAllRanges();
             sel.addRange(range);

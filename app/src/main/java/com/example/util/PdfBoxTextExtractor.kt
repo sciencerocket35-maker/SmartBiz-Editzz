@@ -62,6 +62,7 @@ object PdfBoxTextExtractor {
                 val w = max(0.5f, tp.widthDirAdj)
                 val top = tp.yDirAdj - h
                 val fs = tp.fontSizeInPt.takeIf { it > 0f } ?: h
+                val detectedFontKey = PdfProLogic.resolveFontKeyFromPdfName(tp.font?.name)
                 spans.add(
                     PdfRawGlyphSpan(
                         text = ch,
@@ -72,7 +73,8 @@ object PdfBoxTextExtractor {
                         baselinePx = tp.yDirAdj,
                         fontSizePt = fs,
                         isBold = isBold,
-                        isItalic = isItalic
+                        isItalic = isItalic,
+                        fontKey = detectedFontKey
                     )
                 )
             }
@@ -92,6 +94,21 @@ object PdfBoxTextExtractor {
         pageBitmap: Bitmap? = null
     ): List<PdfDetectedLine> = withContext(Dispatchers.IO) {
         if (!file.exists() || file.length() == 0L || pageIndex < 0) return@withContext emptyList()
+        val bmpPixels: IntArray?
+        val bmpW: Int
+        val bmpH: Int
+        if (pageBitmap != null && !pageBitmap.isRecycled) {
+            bmpW = pageBitmap.width
+            bmpH = pageBitmap.height
+            bmpPixels = runCatching {
+                IntArray(bmpW * bmpH).also { pageBitmap.getPixels(it, 0, bmpW, 0, 0, bmpW, bmpH) }
+            }.getOrNull()
+        } else {
+            bmpPixels = null
+            bmpW = 0
+            bmpH = 0
+        }
+
         val lines = runCatching {
             PDDocument.load(file).use { doc ->
                 if (pageIndex >= doc.numberOfPages) return@use emptyList<PdfDetectedLine>()
@@ -106,38 +123,43 @@ object PdfBoxTextExtractor {
                     endPage = pageIndex + 1
                 }
                 stripper.getText(doc)
-                PdfProLogic.groupGlyphsIntoLines(stripper.spans, dispW, dispH)
+                PdfProLogic.groupGlyphsIntoLines(stripper.spans, dispW, dispH, bmpPixels, bmpW, bmpH)
             }
         }.getOrDefault(emptyList())
 
-        if (lines.isEmpty() || pageBitmap == null || pageBitmap.isRecycled) return@withContext lines
+        if (lines.isEmpty() || bmpPixels == null) return@withContext lines
 
         runCatching {
-            val w = pageBitmap.width
-            val h = pageBitmap.height
-            val pixels = IntArray(w * h)
-            pageBitmap.getPixels(pixels, 0, w, 0, 0, w, h)
             lines.map { line ->
+                val (boundL, boundR) = PdfProLogic.findCellHorizontalBounds(
+                    bmpPixels, bmpW, bmpH,
+                    line.xFraction, line.yFraction, line.widthFraction, line.heightFraction
+                )
                 val sampledBg = PdfProLogic.sampleMedianBackgroundArgb(
-                    argbPixels = pixels,
-                    width = w,
-                    height = h,
+                    argbPixels = bmpPixels,
+                    width = bmpW,
+                    height = bmpH,
                     xNorm = line.xFraction,
                     yNorm = line.yFraction,
                     wNorm = line.widthFraction,
                     hNorm = line.heightFraction
                 )
                 val sampledInk = PdfProLogic.sampleTextInkArgb(
-                    argbPixels = pixels,
-                    width = w,
-                    height = h,
+                    argbPixels = bmpPixels,
+                    width = bmpW,
+                    height = bmpH,
                     xNorm = line.xFraction,
                     yNorm = line.yFraction,
                     wNorm = line.widthFraction,
                     hNorm = line.heightFraction,
                     bgArgb = sampledBg
                 )
-                line.copy(sampledBgArgb = sampledBg, sampledInkArgb = sampledInk)
+                line.copy(
+                    sampledBgArgb = sampledBg,
+                    sampledInkArgb = sampledInk,
+                    cellLeftFraction = line.cellLeftFraction ?: boundL,
+                    cellRightFraction = line.cellRightFraction ?: boundR
+                )
             }
         }.getOrDefault(lines)
     }
@@ -339,7 +361,14 @@ object PdfBoxTextExtractor {
                                 val (br, bg, bb) = argbToRgbFloats(safeBgArgb)
                                 cs.setNonStrokingColor(br, bg, bb)
                                 if (ann.isReplace) {
-                                    cs.addRect(x - 0.5f, dispH - topVisual - coverH - 0.4f, boxW + 1f, coverH + 0.8f)
+                                    val (clX, clW) = PdfProLogic.clampCoverBounds(
+                                        xPx = x - 0.5f,
+                                        desiredWidthPx = boxW + 1f,
+                                        cellLeftNorm = ann.cellLeftFraction,
+                                        cellRightNorm = ann.cellRightFraction,
+                                        pageWidthPx = dispW
+                                    )
+                                    cs.addRect(clX, dispH - topVisual - coverH - 0.4f, clW, coverH + 0.8f)
                                 } else {
                                     cs.addRect(x - 1f, dispH - topVisual - coverH - 1f, boxW + 2f, coverH + 2f)
                                 }
