@@ -1,0 +1,6 @@
+{
+  "name": "SmartBiz editz",
+  "description": "The premier AI-powered document editor for secure personal and business workflows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

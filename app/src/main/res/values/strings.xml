@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">SmartBiz editz</string>
+    <string name="tagline">Pro Text &amp; PDF Editor</string>
+    <string name="action_new_document">New Document</string>
+    <string name="action_import_file">Import PDF / File</string>
+    <string name="action_download">Download</string>
+    <string name="action_export_pdf">Export PDF</string>
+    <string name="action_export_html">Export HTML</string>
+    <string name="action_export_txt">Export TXT</string>
+    <string name="action_save">Save</string>
+    <string name="action_share">Share</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="editor_placeholder">Start typing your document here… Select text to change font size, color, highlight, bold, italic, or alignment.</string>
+    <string name="empty_documents_title">Your studio is ready</string>
+    <string name="empty_documents_subtitle">Create a blank pro document, pick a business template, or import any PDF or text file to edit and download.</string>
+    <string name="creator_credit">created by shubham</string>
+    <string name="guest_mode_label">Guest Mode</string>
+    <string name="continue_as_guest">Continue as Guest</string>
+    <string name="guest_subtitle">No sign-in needed • Files saved on this device</string>
+    <string name="guest_upgrade_title">Save your workspace as an account</string>
+    <string name="guest_upgrade_subtitle">Create a free account anytime — all your local guest documents will move over automatically.</string>
+    <string name="action_upgrade_account">Upgrade</string>
+    <string name="action_exit_guest">Exit Guest</string>
+</resources>
