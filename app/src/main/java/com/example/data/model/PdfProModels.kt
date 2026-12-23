@@ -32,6 +32,12 @@ enum class PdfShapeKind(val key: String, val label: String) {
 
 data class PdfNormPoint(val x: Float, val y: Float)
 
+data class PdfVerticalRule(
+    val x: Float,
+    val y1: Float,
+    val y2: Float
+)
+
 data class PdfRawGlyphSpan(
     val text: String,
     val leftPx: Float,
@@ -273,16 +279,24 @@ object PdfProLogic {
         return EditorFont.INTER.key
     }
 
-    private fun isRuleInk(argbPixels: IntArray, w: Int, h: Int, x: Int, y: Int): Boolean {
-        if (x !in 0 until w || y !in 0 until h) return false
+    private fun pixelLum(argbPixels: IntArray, w: Int, h: Int, x: Int, y: Int): Double {
+        if (x !in 0 until w || y !in 0 until h) return 1.0
         val c = argbPixels[y * w + x]
         val a = (c ushr 24) and 0xFF
-        if (a < 180) return false
+        if (a < 180) return 1.0
         val r = (c ushr 16) and 0xFF
         val g = (c ushr 8) and 0xFF
         val b = c and 0xFF
-        val lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
-        return lum <= 0.72
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+    }
+
+    private fun isRuleInk(argbPixels: IntArray, w: Int, h: Int, x: Int, y: Int): Boolean {
+        if (x !in 0 until w || y !in 0 until h) return false
+        val lum = pixelLum(argbPixels, w, h, x, y)
+        if (lum <= 0.72) return true
+        val leftLum = pixelLum(argbPixels, w, h, max(0, x - 3), y)
+        val rightLum = pixelLum(argbPixels, w, h, min(w - 1, x + 3), y)
+        return lum <= 0.84 && (min(leftLum, rightLum) - lum) >= 0.13
     }
 
     private fun isVerticalRuleAt(argbPixels: IntArray, w: Int, h: Int, x: Int, yTopPx: Float, yBotPx: Float): Boolean {
@@ -292,19 +306,27 @@ object PdfProLogic {
         val rBot = kotlin.math.ceil(yBotPx).toInt().coerceIn(0, h - 1)
         if (rBot <= rTop) return false
 
-        val extLen = max(4, (rowH * 0.55f).toInt())
+        val extLen = max(5, (rowH * 0.6f).toInt())
         val aTop = max(0, rTop - extLen)
         val aBot = max(0, rTop - 1)
         val bTop = min(h - 1, rBot + 1)
         val bBot = min(h - 1, rBot + extLen)
 
+        val leftOff = max(0, x - 6)
+        val rightOff = min(w - 1, x + 6)
         var inHits = 0
         var inTotal = 0
+        var thinOk = 0
         for (y in rTop..rBot) {
             inTotal++
             if (isRuleInk(argbPixels, w, h, x, y)) inHits++
+            // Check thinness row-by-row inside the text band so horizontal header borders above/below never cause false rejection
+            if (!isRuleInk(argbPixels, w, h, leftOff, y) && !isRuleInk(argbPixels, w, h, rightOff, y)) {
+                thinOk++
+            }
         }
         if (inTotal == 0 || inHits.toFloat() / inTotal < 0.72f) return false
+        if (thinOk.toFloat() / inTotal < 0.58f) return false
 
         var upHits = 0
         var upTotal = 0
@@ -318,18 +340,46 @@ object PdfProLogic {
             dnTotal++
             if (isRuleInk(argbPixels, w, h, x, y)) dnHits++
         }
-        val upSolid = upTotal >= 3 && upHits.toFloat() / upTotal >= 0.70f
-        val dnSolid = dnTotal >= 3 && dnHits.toFloat() / dnTotal >= 0.70f
+        val upSolid = upTotal >= 3 && upHits.toFloat() / upTotal >= 0.65f
+        val dnSolid = dnTotal >= 3 && dnHits.toFloat() / dnTotal >= 0.65f
         if (!upSolid && !dnSolid) return false
 
-        // Reject thick filled dark banners/logos (must be bright on both sides at +/-5px)
-        val testY = if (upSolid) (aTop + aBot) / 2 else (bTop + bBot) / 2
-        val leftOff = max(0, x - 5)
-        val rightOff = min(w - 1, x + 5)
-        if (isRuleInk(argbPixels, w, h, leftOff, testY) || isRuleInk(argbPixels, w, h, rightOff, testY)) {
-            return false
+        var extThinOk = 0
+        var extTotal = 0
+        fun checkBand(startY: Int, endY: Int) {
+            for (y in startY..endY) {
+                extTotal++
+                if (!isRuleInk(argbPixels, w, h, leftOff, y) && !isRuleInk(argbPixels, w, h, rightOff, y)) {
+                    extThinOk++
+                }
+            }
         }
+        if (upSolid) checkBand(aTop, aBot)
+        if (dnSolid) checkBand(bTop, bBot)
+        if (extTotal >= 3 && extThinOk.toFloat() / extTotal < 0.45f) return false
+
         return true
+    }
+
+    fun findVectorDividerX(
+        vectorRules: List<PdfVerticalRule>?,
+        xStart: Float,
+        xEnd: Float,
+        yTop: Float,
+        yBot: Float
+    ): Float {
+        if (vectorRules.isNullOrEmpty()) return -1f
+        val rowMid = (yTop + yBot) * 0.5f
+        val minOverlap = max(2f, (yBot - yTop) * 0.45f)
+        var bestX = -1f
+        for (r in vectorRules) {
+            if (r.x < xStart || r.x > xEnd) continue
+            val overlap = min(r.y2, yBot + 2f) - max(r.y1, yTop - 2f)
+            if (overlap >= minOverlap || (r.y1 <= rowMid && r.y2 >= rowMid)) {
+                if (bestX < 0f || r.x < bestX) bestX = r.x
+            }
+        }
+        return bestX
     }
 
     fun findVerticalDividerX(
@@ -352,38 +402,69 @@ object PdfProLogic {
     }
 
     fun findCellHorizontalBounds(
-        argbPixels: IntArray,
+        argbPixels: IntArray?,
         width: Int,
         height: Int,
         xNorm: Float,
         yNorm: Float,
         wNorm: Float,
-        hNorm: Float
+        hNorm: Float,
+        vectorRulesNorm: List<PdfVerticalRule>? = null
     ): Pair<Float?, Float?> {
-        if (argbPixels.isEmpty() || width <= 2 || height <= 2 || argbPixels.size < width * height) {
-            return null to null
-        }
-        val x0 = (xNorm * width).toInt().coerceIn(1, width - 2)
-        val x1 = kotlin.math.ceil((xNorm + wNorm) * width).toInt().coerceIn(x0, width - 2)
-        val y0 = (yNorm * height).coerceIn(0f, (height - 1).toFloat())
-        val y1 = ((yNorm + hNorm) * height).coerceIn(y0, (height - 1).toFloat())
-
         var cellLeft: Float? = null
-        val leftLimit = max(1, x0 - (width * 0.25f).toInt())
-        for (x in (x0 - 1) downTo leftLimit) {
-            if (isVerticalRuleAt(argbPixels, width, height, x, y0, y1)) {
-                cellLeft = (x + 1).toFloat() / width
-                break
+        var cellRight: Float? = null
+
+        // 1. Exact vector vertical rules (in normalized [0..1] display coords)
+        if (!vectorRulesNorm.isNullOrEmpty()) {
+            val x0 = xNorm
+            val x1 = xNorm + wNorm
+            val y0 = yNorm
+            val y1 = yNorm + hNorm
+            val rowMid = (y0 + y1) * 0.5f
+            val minOverlap = max(0.004f, (y1 - y0) * 0.45f)
+            for (r in vectorRulesNorm) {
+                val overlap = min(r.y2, y1 + 0.004f) - max(r.y1, y0 - 0.004f)
+                if (overlap < minOverlap && !(r.y1 <= rowMid && r.y2 >= rowMid)) continue
+                if (r.x <= x0 + 0.006f && r.x >= x0 - 0.35f) {
+                    val cand = (r.x + 0.002f).coerceIn(0f, 1f)
+                    if (cellLeft == null || cand > cellLeft) cellLeft = cand
+                }
+                if (r.x >= x1 - 0.006f && r.x <= x1 + 0.50f) {
+                    val cand = (r.x - 0.002f).coerceIn(0f, 1f)
+                    if (cellRight == null || cand < cellRight) cellRight = cand
+                }
+            }
+            if (cellLeft != null && cellRight != null && cellRight < cellLeft) {
+                cellRight = null
             }
         }
 
-        var cellRight: Float? = null
-        val rightLimit = min(width - 2, x1 + (width * 0.45f).toInt())
-        for (x in (x1 + 1)..rightLimit) {
-            if (isVerticalRuleAt(argbPixels, width, height, x, y0, y1)) {
-                val cand = (x - 1).toFloat() / width
-                cellRight = if (cellLeft != null) max(cellLeft, cand) else cand
-                break
+        // 2. Pixel fallback for scanned PDFs or any missing border
+        if (argbPixels != null && argbPixels.isNotEmpty() && width > 2 && height > 2 && argbPixels.size >= width * height) {
+            val x0 = (xNorm * width).toInt().coerceIn(1, width - 2)
+            val x1 = kotlin.math.ceil((xNorm + wNorm) * width).toInt().coerceIn(x0, width - 2)
+            val y0 = (yNorm * height).coerceIn(0f, (height - 1).toFloat())
+            val y1 = ((yNorm + hNorm) * height).coerceIn(y0, (height - 1).toFloat())
+
+            if (cellLeft == null) {
+                val leftLimit = max(1, x0 - (width * 0.30f).toInt())
+                for (x in (x0 - 1) downTo leftLimit) {
+                    if (isVerticalRuleAt(argbPixels, width, height, x, y0, y1)) {
+                        cellLeft = (x + 1.2f) / width
+                        break
+                    }
+                }
+            }
+
+            if (cellRight == null) {
+                val rightLimit = min(width - 2, x1 + (width * 0.45f).toInt())
+                for (x in (x1 + 1)..rightLimit) {
+                    if (isVerticalRuleAt(argbPixels, width, height, x, y0, y1)) {
+                        val cand = (x - 1.2f) / width
+                        cellRight = if (cellLeft != null) max(cellLeft, cand) else cand
+                        break
+                    }
+                }
             }
         }
         return cellLeft to cellRight
@@ -400,11 +481,11 @@ object PdfProLogic {
         var left = xPx.coerceAtLeast(0f)
         var right = min(pw, left + max(0f, desiredWidthPx))
         if (cellLeftNorm != null && cellLeftNorm > 0f) {
-            val minLeft = cellLeftNorm * pw + 0.5f
+            val minLeft = cellLeftNorm * pw + 0.8f
             if (left < minLeft) left = min(minLeft, right)
         }
         if (cellRightNorm != null && cellRightNorm > 0f) {
-            val maxRight = cellRightNorm * pw - 0.8f
+            val maxRight = cellRightNorm * pw - 1.0f
             if (maxRight > left) {
                 right = min(right, maxRight)
             }
@@ -418,7 +499,8 @@ object PdfProLogic {
         pageHeight: Float,
         argbPixels: IntArray? = null,
         pixWidth: Int = 0,
-        pixHeight: Int = 0
+        pixHeight: Int = 0,
+        vectorRulesNorm: List<PdfVerticalRule>? = null
     ): List<PdfDetectedLine> {
         val totalW = max(1f, pageWidth)
         val totalH = max(1f, pageHeight)
@@ -527,27 +609,41 @@ object PdfProLogic {
                 val refH = max(max(8f, prev.heightPx), max(8f, sp.heightPx))
                 val gap = sp.leftPx - prevR
                 val sizeRatio = max(prev.fontSizePt, sp.fontSizePt) / max(1f, min(prev.fontSizePt, sp.fontSizePt))
-                var divX = -1
-                if (hasPixels && argbPixels != null && sp.leftPx > current.first().leftPx + 4f) {
+                var divXNorm = -1f
+                val prevAnchor = (current.first().leftPx + min(6f, (prevR - current.first().leftPx) * 0.45f)) / totalW
+                val nextAnchor = (sp.leftPx + min(6f, max(4f, sp.widthPx) * 0.55f)) / totalW
+                if (!vectorRulesNorm.isNullOrEmpty() && nextAnchor > prevAnchor + 0.003f) {
+                    val vDiv = findVectorDividerX(
+                        vectorRulesNorm,
+                        prevAnchor,
+                        nextAnchor,
+                        minTop / totalH,
+                        maxBot / totalH
+                    )
+                    if (vDiv >= 0f) divXNorm = vDiv
+                }
+                if (divXNorm < 0f && hasPixels && argbPixels != null && sp.leftPx > current.first().leftPx + 3f) {
                     val scaleX = pixWidth.toFloat() / totalW
                     val scaleY = pixHeight.toFloat() / totalH
-                    val scanStart = max(1f, (prevR - 1f) * scaleX)
-                    val scanEnd = min((pixWidth - 2).toFloat(), (sp.leftPx + 1f) * scaleX)
+                    val scanPad = min(4f, max(1f, refH * 0.2f))
+                    val scanStart = max(1f, (prevR - scanPad) * scaleX)
+                    val scanEnd = min((pixWidth - 2).toFloat(), (sp.leftPx + scanPad) * scaleX)
                     if (scanEnd >= scanStart) {
-                        divX = findVerticalDividerX(
+                        val pDiv = findVerticalDividerX(
                             argbPixels, pixWidth, pixHeight,
                             scanStart, scanEnd,
                             minTop * scaleY, maxBot * scaleY
                         )
+                        if (pDiv >= 0) divXNorm = pDiv.toFloat() / pixWidth
                     }
                 }
-                if (divX >= 0 || gap > refH * 2.2f || sizeRatio > 1.45f) {
-                    if (divX >= 0) {
-                        curRightDivNorm = max(0f, (divX - 1).toFloat() / pixWidth)
+                if (divXNorm >= 0f || gap > refH * 2.2f || sizeRatio > 1.45f) {
+                    if (divXNorm >= 0f) {
+                        curRightDivNorm = max(0f, divXNorm - 0.002f)
                     }
                     flush()
-                    if (divX >= 0) {
-                        curLeftDivNorm = min(1f, (divX + 1).toFloat() / pixWidth)
+                    if (divXNorm >= 0f) {
+                        curLeftDivNorm = min(1f, divXNorm + 0.002f)
                     }
                 }
                 current.add(sp)
@@ -623,6 +719,21 @@ object PdfProLogic {
             // Only accept a genuinely dark background when >= 85% of halo pixels are uniformly dark
             if (darkCount.toFloat() / all.size < 0.85f) return 0xFFFFFFFFL
             all
+        }
+
+        // Watermark protection: diagonal gray watermarks over white paper mix pure white (>= 0.94 lum)
+        // with light gray instead of being uniformly shaded like a solid table header row.
+        val lums = pool.map { c ->
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+        }.sorted()
+        val whiteCount = lums.count { it >= 0.94 }
+        val p10 = lums[(lums.size * 0.10).toInt()]
+        val p90 = lums[(lums.size * 0.90).toInt().coerceAtMost(lums.lastIndex)]
+        if (whiteCount.toDouble() / lums.size >= 0.15 || (p90 - p10) > 0.10) {
+            return 0xFFFFFFFFL
         }
 
         val rs = pool.map { (it ushr 16) and 0xFF }.sorted()

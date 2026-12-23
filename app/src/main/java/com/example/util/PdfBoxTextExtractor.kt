@@ -109,6 +109,7 @@ object PdfBoxTextExtractor {
             bmpH = 0
         }
 
+        var vectorRules = emptyList<com.example.data.model.PdfVerticalRule>()
         val lines = runCatching {
             PDDocument.load(file).use { doc ->
                 if (pageIndex >= doc.numberOfPages) return@use emptyList<PdfDetectedLine>()
@@ -117,43 +118,49 @@ object PdfBoxTextExtractor {
                 val rot = ((pdPage.rotation % 360) + 360) % 360
                 val dispW = if (rot % 180 != 0) box.height else box.width
                 val dispH = if (rot % 180 != 0) box.width else box.height
+                vectorRules = PdfStreamSuppressor.extractVerticalRules(pdPage)
                 val stripper = SpanCollectorStripper().apply {
                     sortByPosition = true
                     startPage = pageIndex + 1
                     endPage = pageIndex + 1
                 }
                 stripper.getText(doc)
-                PdfProLogic.groupGlyphsIntoLines(stripper.spans, dispW, dispH, bmpPixels, bmpW, bmpH)
+                PdfProLogic.groupGlyphsIntoLines(stripper.spans, dispW, dispH, bmpPixels, bmpW, bmpH, vectorRules)
             }
         }.getOrDefault(emptyList())
 
-        if (lines.isEmpty() || bmpPixels == null) return@withContext lines
+        if (lines.isEmpty()) return@withContext lines
 
         runCatching {
             lines.map { line ->
                 val (boundL, boundR) = PdfProLogic.findCellHorizontalBounds(
                     bmpPixels, bmpW, bmpH,
-                    line.xFraction, line.yFraction, line.widthFraction, line.heightFraction
+                    line.xFraction, line.yFraction, line.widthFraction, line.heightFraction,
+                    vectorRules
                 )
-                val sampledBg = PdfProLogic.sampleMedianBackgroundArgb(
-                    argbPixels = bmpPixels,
-                    width = bmpW,
-                    height = bmpH,
-                    xNorm = line.xFraction,
-                    yNorm = line.yFraction,
-                    wNorm = line.widthFraction,
-                    hNorm = line.heightFraction
-                )
-                val sampledInk = PdfProLogic.sampleTextInkArgb(
-                    argbPixels = bmpPixels,
-                    width = bmpW,
-                    height = bmpH,
-                    xNorm = line.xFraction,
-                    yNorm = line.yFraction,
-                    wNorm = line.widthFraction,
-                    hNorm = line.heightFraction,
-                    bgArgb = sampledBg
-                )
+                val sampledBg = if (bmpPixels != null) {
+                    PdfProLogic.sampleMedianBackgroundArgb(
+                        argbPixels = bmpPixels,
+                        width = bmpW,
+                        height = bmpH,
+                        xNorm = line.xFraction,
+                        yNorm = line.yFraction,
+                        wNorm = line.widthFraction,
+                        hNorm = line.heightFraction
+                    )
+                } else 0xFFFFFFFFL
+                val sampledInk = if (bmpPixels != null) {
+                    PdfProLogic.sampleTextInkArgb(
+                        argbPixels = bmpPixels,
+                        width = bmpW,
+                        height = bmpH,
+                        xNorm = line.xFraction,
+                        yNorm = line.yFraction,
+                        wNorm = line.widthFraction,
+                        hNorm = line.heightFraction,
+                        bgArgb = sampledBg
+                    )
+                } else 0xFF14181FL
                 line.copy(
                     sampledBgArgb = sampledBg,
                     sampledInkArgb = sampledInk,
@@ -175,13 +182,14 @@ object PdfBoxTextExtractor {
                     val rot = ((pdPage.rotation % 360) + 360) % 360
                     val dispW = if (rot % 180 != 0) box.height else box.width
                     val dispH = if (rot % 180 != 0) box.width else box.height
+                    val vRules = PdfStreamSuppressor.extractVerticalRules(pdPage)
                     val stripper = SpanCollectorStripper().apply {
                         sortByPosition = true
                         startPage = idx + 1
                         endPage = idx + 1
                     }
                     stripper.getText(doc)
-                    result[idx] = PdfProLogic.groupGlyphsIntoLines(stripper.spans, dispW, dispH)
+                    result[idx] = PdfProLogic.groupGlyphsIntoLines(stripper.spans, dispW, dispH, vectorRulesNorm = vRules)
                 }
                 result
             }
@@ -240,6 +248,13 @@ object PdfBoxTextExtractor {
                 val pageImgs = formatState.imageOverlays.filter { matchesPage(it.pageUid, it.pageIndex) }
                 val pageShapes = formatState.shapes.filter { matchesPage(it.pageUid, it.pageIndex) }
                 val pageForms = formatState.formFields.filter { matchesPage(it.pageUid, it.pageIndex) }
+
+                // 0. True Sejda-grade text suppression: hide ONLY the edited line's original text glyphs
+                // via `3 Tr` so diagonal watermarks, vertical table borders, and shaded rows stay 100% intact.
+                val replaceTargets = pageAnns.filter { it.isReplace && PdfProLogic.isReplaceAnnotationModified(it) }
+                val suppressedIds = if (origIdx != null && replaceTargets.isNotEmpty()) {
+                    PdfStreamSuppressor.suppressPageText(outDoc, outPage, replaceTargets, totalRot)
+                } else emptySet()
 
                 if (pageRects.isNotEmpty() || pageAnns.isNotEmpty() || pageImgs.isNotEmpty() || pageShapes.isNotEmpty()) {
                     val cs = PDPageContentStream(outDoc, outPage, PDPageContentStream.AppendMode.APPEND, true, true)
@@ -354,7 +369,8 @@ object PdfBoxTextExtractor {
                             }
                             val topVisual = ann.yFraction * dispH
                             val bgAlpha = (ann.backgroundColorArgb ushr 24) and 0xFFL
-                            val safeBgArgb = if (bgAlpha > 0L) ann.backgroundColorArgb
+                            val safeBgArgb = if (ann.isReplace && ann.id in suppressedIds) 0x00000000L
+                                else if (bgAlpha > 0L) ann.backgroundColorArgb
                                 else if (ann.isReplace) 0xFFFFFFFFL else 0x00000000L
 
                             if (((safeBgArgb ushr 24) and 0xFFL) > 0L) {

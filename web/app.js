@@ -1173,8 +1173,21 @@
         fontFamily: textContent.styles?.[item.fontName]?.fontFamily || ''
       });
     });
-    const grouped = pro.groupSpansIntoLines(spans, viewport.width, viewport.height);
-    // Attach default background color if sampled later
+    let vectorRules = [];
+    try {
+      if (window.SmartBizPdfStreamSuppress && typeof page.getOperatorList === 'function') {
+        const opList = await page.getOperatorList();
+        vectorRules = window.SmartBizPdfStreamSuppress.extractVerticalRulesFromOperatorList(opList, lib.OPS, viewport.transform, 10);
+      }
+    } catch {}
+    const grouped = pro.groupSpansIntoLines(spans, viewport.width, viewport.height, { vectorRules });
+    grouped.forEach((ln) => {
+      if (vectorRules.length > 0) {
+        const bounds = pro.findCellHorizontalBounds(null, viewport.width, viewport.height, ln.x, ln.y, ln.w, ln.h, vectorRules);
+        if (ln.cellLeft === null && bounds.cellLeft !== null) ln.cellLeft = bounds.cellLeft;
+        if (ln.cellRight === null && bounds.cellRight !== null) ln.cellRight = bounds.cellRight;
+      }
+    });
     pdfLinesCache[origPageNum] = grouped;
     return grouped;
   }
@@ -1355,11 +1368,24 @@
       const sampleW = imgData ? imgData.width : bufW;
       const sampleH = imgData ? imgData.height : bufH;
 
-      const lines = pro.groupSpansIntoLines(spans, bufW, bufH, rgbaData ? { rgbaData, width: sampleW, height: sampleH } : undefined);
+      let vectorRules = [];
+      try {
+        if (window.SmartBizPdfStreamSuppress && typeof page.getOperatorList === 'function') {
+          const opList = await page.getOperatorList();
+          vectorRules = window.SmartBizPdfStreamSuppress.extractVerticalRulesFromOperatorList(opList, lib.OPS, viewport.transform, 10);
+        }
+      } catch {}
+
+      const lines = pro.groupSpansIntoLines(
+        spans,
+        bufW,
+        bufH,
+        { rgbaData, width: sampleW, height: sampleH, vectorRules }
+      );
 
       lines.forEach((ln) => {
-        if (rgbaData) {
-          const bounds = pro.findCellHorizontalBounds(rgbaData, sampleW, sampleH, ln.x, ln.y, ln.w, ln.h);
+        if (rgbaData || vectorRules.length > 0) {
+          const bounds = pro.findCellHorizontalBounds(rgbaData, sampleW, sampleH, ln.x, ln.y, ln.w, ln.h, vectorRules);
           if (ln.cellLeft === null && bounds.cellLeft !== null) ln.cellLeft = bounds.cellLeft;
           if (ln.cellRight === null && bounds.cellRight !== null) ln.cellRight = bounds.cellRight;
         }
@@ -1688,6 +1714,7 @@
           if (ann.h) el.style.height = (ann.h * 100) + '%';
           if (typeof ann.cellRight === 'number' && ann.cellRight > ann.x) {
             el.style.maxWidth = Math.max(1.2, (ann.cellRight - ann.x) * 100) + '%';
+            el.classList.add('has-cell-right');
           }
         }
         el.style.color = ann.color || '#111827';

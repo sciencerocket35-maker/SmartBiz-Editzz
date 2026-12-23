@@ -362,7 +362,70 @@ class SmartBizSejdaProTest {
         }
         assertEquals(-1, PdfProLogic.findVerticalDividerX(pixels, w, h, 38f, 62f, 30f, 45f))
     }
+
+    @Test
+    fun groupGlyphsIntoLines_detectsVerticalRuleDirectlyUnderHorizontalHeaderBorder() {
+        val w = 320
+        val h = 100
+        val white = 0xFFFFFFFF.toInt()
+        val border = 0xFF222222.toInt()
+        val pixels = IntArray(w * h) { white }
+        // Solid horizontal table header border at y = 24..26 (just above row 1 text at y = 30..44!)
+        for (y in 24..26) {
+            for (x in 10 until w - 10) {
+                pixels[y * w + x] = border
+            }
+        }
+        // Continuous vertical rule separating HSN/SAC and Tax columns at x = 160
+        for (y in 5..90) {
+            pixels[y * w + 160] = border
+        }
+        val spans = listOf(
+            PdfRawGlyphSpan("996819", leftPx = 110f, topPx = 30f, widthPx = 42f, heightPx = 14f, baselinePx = 42f, fontSizePt = 11f),
+            PdfRawGlyphSpan("18%", leftPx = 166f, topPx = 30f, widthPx = 28f, heightPx = 14f, baselinePx = 42f, fontSizePt = 11f)
+        )
+        val lines = PdfProLogic.groupGlyphsIntoLines(spans, w.toFloat(), h.toFloat(), pixels, w, h)
+        assertEquals(2, lines.size)
+        assertEquals("996819", lines[0].text)
+        assertEquals("18%", lines[1].text)
+        assertTrue((lines[0].cellRightFraction ?: 1f) < 160f / w)
+        assertTrue((lines[1].cellLeftFraction ?: 0f) > 160f / w)
+    }
+
+    @Test
+    fun groupGlyphsIntoLines_splitsUsingExactVectorRulesEvenWithTrailingAdvance() {
+        val vRules = listOf(
+            com.example.data.model.PdfVerticalRule(x = 0.50f, y1 = 0.10f, y2 = 0.80f)
+        )
+        val spans = listOf(
+            // Simulated padded width reaching right up to/past the divider
+            PdfRawGlyphSpan("HSN", leftPx = 220f, topPx = 100f, widthPx = 85f, heightPx = 12f, baselinePx = 110f, fontSizePt = 11f),
+            PdfRawGlyphSpan("Tax", leftPx = 305f, topPx = 100f, widthPx = 40f, heightPx = 12f, baselinePx = 110f, fontSizePt = 11f)
+        )
+        val lines = PdfProLogic.groupGlyphsIntoLines(spans, pageWidth = 600f, pageHeight = 800f, vectorRulesNorm = vRules)
+        assertEquals(2, lines.size)
+        assertEquals("HSN", lines[0].text)
+        assertEquals("Tax", lines[1].text)
+        assertTrue((lines[0].cellRightFraction ?: 1f) < 0.50f)
+        assertTrue((lines[1].cellLeftFraction ?: 0f) > 0.50f)
+    }
+
+    @Test
+    fun sampleMedianBackgroundArgb_watermarkDiagonalReturnsPureWhiteNotGray() {
+        val w = 120
+        val h = 60
+        val white = 0xFFFFFFFF.toInt()
+        val watermarkGray = 0xFFE5E5E5.toInt()
+        val pixels = IntArray(w * h) { white }
+        // Paint a wide diagonal gray watermark band covering ~60% of the halo around the text box
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if ((x + y) % 100 < 62) {
+                    pixels[y * w + x] = watermarkGray
+                }
+            }
+        }
+        val sampled = PdfProLogic.sampleMedianBackgroundArgb(pixels, w, h, 0.15f, 0.30f, 0.70f, 0.40f)
+        assertEquals(0xFFFFFFFFL, sampled)
+    }
 }
-
-
-

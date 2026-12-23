@@ -335,6 +335,14 @@
       const pageAnns = (annotations || []).filter((a) => (a.pageUid ? a.pageUid === lp.pageUid : (a.page || 1) === (lp.origPage || i + 1)));
       const pageShapes = (shapes || []).filter((s) => s.pageUid === lp.pageUid);
 
+      // 0. True Sejda-grade text suppression: hide ONLY the edited line's original text glyphs
+      // using PDF text render mode `3 Tr` so watermarks, shaded rows & vertical table borders stay 100% intact!
+      const suppressor = global.SmartBizPdfStreamSuppress;
+      const replaceTargets = pageAnns.filter((a) => a.kind === 'replace' && pro.isReplaceAnnotationModified(a));
+      const suppressedIds = (suppressor && typeof suppressor.suppressPageTextInPdfLib === 'function' && replaceTargets.length > 0 && lp.origPage)
+        ? suppressor.suppressPageTextInPdfLib(outDoc, outPage, replaceTargets)
+        : new Set();
+
       // 1. Whiteouts, highlights, text replacements, text boxes, images, AcroForm widgets
       for (const ann of pageAnns) {
         const x = ann.x * width;
@@ -408,8 +416,8 @@
           const boxTop = ann.y * height;
           const boxBottom = Math.max(0, height - boxTop - origBoxH);
           const textW = cleanText ? f.widthOfTextAtSize(cleanText, sz) : 0;
-          if (ann.kind === 'replace') {
-            // White-safe fallback [1,1,1] guarantees backgrounds never turn dark slate
+          // Draw opaque cover rectangle ONLY when original PDF text could not be suppressed via 3 Tr
+          if (ann.kind === 'replace' && !suppressedIds.has(ann.id)) {
             const [br, bg, bb] = pro.hexToRgbTuple(ann.bgColor || '#FFFFFF', [1, 1, 1]);
             const desiredW = Math.max((ann.w || 0.04) * width, textW + 1);
             const clamped = typeof pro.clampCoverBounds === 'function'

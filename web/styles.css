@@ -906,6 +906,10 @@ button { font-family: inherit; cursor: pointer; }
   line-height: 1;
   overflow: visible;
 }
+.pdf-ann-box.is-replace.has-cell-right .pdf-ann-text {
+  overflow: hidden;
+  text-overflow: clip;
+}
 .pdf-mark {
   position: absolute;
   cursor: move;

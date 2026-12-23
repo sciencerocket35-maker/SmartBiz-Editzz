@@ -46,16 +46,25 @@
     return 'Helvetica, Arial, sans-serif';
   }
 
-  function _isRuleInk(rgbaData, w, h, x, y) {
-    if (x < 0 || y < 0 || x >= w || y >= h) return false;
+  function _pixelLum(rgbaData, w, h, x, y) {
+    if (x < 0 || y < 0 || x >= w || y >= h) return 1.0;
     const idx = (y * w + x) * 4;
     const a = rgbaData[idx + 3];
-    if (a < 180) return false;
+    if (a < 180) return 1.0;
     const r = rgbaData[idx];
     const g = rgbaData[idx + 1];
     const b = rgbaData[idx + 2];
-    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return lum <= 0.72;
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  }
+
+  function _isRuleInk(rgbaData, w, h, x, y) {
+    if (x < 0 || y < 0 || x >= w || y >= h) return false;
+    const lum = _pixelLum(rgbaData, w, h, x, y);
+    if (lum <= 0.72) return true;
+    // Detect thin anti-aliased gray rules that are clearly darker than their immediate horizontal neighbors
+    const leftLum = _pixelLum(rgbaData, w, h, Math.max(0, x - 3), y);
+    const rightLum = _pixelLum(rgbaData, w, h, Math.min(w - 1, x + 3), y);
+    return lum <= 0.84 && (Math.min(leftLum, rightLum) - lum) >= 0.13;
   }
 
   function _isVerticalRuleAt(rgbaData, w, h, x, yTopPx, yBotPx) {
@@ -65,18 +74,26 @@
     const rBot = Math.min(h - 1, Math.ceil(yBotPx));
     if (rBot <= rTop) return false;
 
-    const extLen = Math.max(4, Math.floor(rowH * 0.55));
+    const extLen = Math.max(5, Math.floor(rowH * 0.6));
     const aTop = Math.max(0, rTop - extLen);
     const aBot = Math.max(0, rTop - 1);
     const bTop = Math.min(h - 1, rBot + 1);
     const bBot = Math.min(h - 1, rBot + extLen);
 
     let inHits = 0, inTotal = 0;
+    let thinOk = 0;
+    const leftOff = Math.max(0, x - 6);
+    const rightOff = Math.min(w - 1, x + 6);
     for (let y = rTop; y <= rBot; y++) {
       inTotal++;
       if (_isRuleInk(rgbaData, w, h, x, y)) inHits++;
+      // Check row-by-row thinness inside the line band so horizontal header borders above/below never cause false rejection
+      if (!_isRuleInk(rgbaData, w, h, leftOff, y) && !_isRuleInk(rgbaData, w, h, rightOff, y)) {
+        thinOk++;
+      }
     }
     if (inTotal === 0 || inHits / inTotal < 0.72) return false;
+    if (thinOk / inTotal < 0.58) return false;
 
     let upHits = 0, upTotal = 0;
     for (let y = aTop; y <= aBot; y++) {
@@ -89,18 +106,46 @@
       if (_isRuleInk(rgbaData, w, h, x, y)) dnHits++;
     }
 
-    const upSolid = upTotal >= 3 && upHits / upTotal >= 0.70;
-    const dnSolid = dnTotal >= 3 && dnHits / dnTotal >= 0.70;
+    const upSolid = upTotal >= 3 && upHits / upTotal >= 0.65;
+    const dnSolid = dnTotal >= 3 && dnHits / dnTotal >= 0.65;
     if (!upSolid && !dnSolid) return false;
 
-    // Ensure it is a thin vertical line (bright on both sides at +/-5px), not a filled banner/logo edge
-    const testY = upSolid ? Math.floor((aTop + aBot) / 2) : Math.floor((bTop + bBot) / 2);
-    const leftOffset = Math.max(0, x - 5);
-    const rightOffset = Math.min(w - 1, x + 5);
-    if (_isRuleInk(rgbaData, w, h, leftOffset, testY) || _isRuleInk(rgbaData, w, h, rightOffset, testY)) {
-      return false;
-    }
+    // Also verify the vertical extension itself is thin on average (rejects solid dark banners/logos!)
+    let extThinOk = 0, extTotal = 0;
+    const checkBand = (startY, endY) => {
+      for (let y = startY; y <= endY; y++) {
+        extTotal++;
+        if (!_isRuleInk(rgbaData, w, h, leftOff, y) && !_isRuleInk(rgbaData, w, h, rightOff, y)) {
+          extThinOk++;
+        }
+      }
+    };
+    if (upSolid) checkBand(aTop, aBot);
+    if (dnSolid) checkBand(bTop, bBot);
+    if (extTotal >= 3 && extThinOk / extTotal < 0.45) return false;
+
     return true;
+  }
+
+  /**
+   * Finds the first vector vertical rule x between xStartPx and xEndPx overlapping [yTopPx, yBotPx].
+   * Returns -1 if no vector rule matches.
+   */
+  function findVectorDividerX(vectorRules, xStartPx, xEndPx, yTopPx, yBotPx) {
+    if (!Array.isArray(vectorRules) || vectorRules.length === 0) return -1;
+    const rowMid = (yTopPx + yBotPx) * 0.5;
+    const minOverlap = Math.max(4, (yBotPx - yTopPx) * 0.45);
+    let bestX = -1;
+    for (let i = 0; i < vectorRules.length; i++) {
+      const r = vectorRules[i];
+      if (!r || !Number.isFinite(r.x) || !Number.isFinite(r.y1) || !Number.isFinite(r.y2)) continue;
+      if (r.x < xStartPx || r.x > xEndPx) continue;
+      const overlap = Math.min(r.y2, yBotPx + 2) - Math.max(r.y1, yTopPx - 2);
+      if (overlap >= minOverlap || (r.y1 <= rowMid && r.y2 >= rowMid)) {
+        if (bestX < 0 || r.x < bestX) bestX = r.x;
+      }
+    }
+    return bestX;
   }
 
   /**
@@ -122,34 +167,67 @@
 
   /**
    * Scans outward from a line bbox to locate its enclosing vertical table cell borders.
+   * Prefers exact PDF vector rules when provided, falling back to pixel detection for scanned PDFs.
    * Returns normalized { cellLeft, cellRight } (null when no vertical line exists on that side).
    */
-  function findCellHorizontalBounds(rgbaData, width, height, xNorm, yNorm, wNorm, hNorm) {
+  function findCellHorizontalBounds(rgbaData, width, height, xNorm, yNorm, wNorm, hNorm, vectorRules) {
     const w = Math.floor(Number(width) || 0);
     const h = Math.floor(Number(height) || 0);
-    if (!rgbaData || w <= 2 || h <= 2 || rgbaData.length < w * h * 4) {
-      return { cellLeft: null, cellRight: null };
-    }
-    const x0 = Math.max(1, Math.floor(xNorm * w));
-    const x1 = Math.min(w - 2, Math.ceil((xNorm + wNorm) * w));
-    const y0 = Math.max(0, Math.floor(yNorm * h));
-    const y1 = Math.min(h - 1, Math.ceil((yNorm + hNorm) * h));
-
     let cellLeft = null;
-    const leftLimit = Math.max(1, x0 - Math.floor(w * 0.25));
-    for (let x = x0 - 1; x >= leftLimit; x--) {
-      if (_isVerticalRuleAt(rgbaData, w, h, x, y0, y1)) {
-        cellLeft = (x + 1) / w;
-        break;
+    let cellRight = null;
+
+    // 1. Exact vector vertical rules first (immune to watermarks & horizontal header borders!)
+    if (Array.isArray(vectorRules) && vectorRules.length > 0 && w > 2 && h > 2) {
+      const x0 = xNorm * w;
+      const x1 = (xNorm + wNorm) * w;
+      const y0 = yNorm * h;
+      const y1 = (yNorm + hNorm) * h;
+      const minOverlap = Math.max(4, (y1 - y0) * 0.45);
+      const rowMid = (y0 + y1) * 0.5;
+      for (let i = 0; i < vectorRules.length; i++) {
+        const r = vectorRules[i];
+        if (!r || !Number.isFinite(r.x)) continue;
+        const overlap = Math.min(r.y2, y1 + 2) - Math.max(r.y1, y0 - 2);
+        if (overlap < minOverlap && !(r.y1 <= rowMid && r.y2 >= rowMid)) continue;
+        if (r.x <= x0 + 3 && r.x >= x0 - w * 0.35) {
+          const cand = Math.max(0, (r.x + 1.2) / w);
+          if (cellLeft === null || cand > cellLeft) cellLeft = cand;
+        }
+        if (r.x >= x1 - 3 && r.x <= x1 + w * 0.50) {
+          const cand = Math.min(1, (r.x - 1.2) / w);
+          if (cellRight === null || cand < cellRight) cellRight = cand;
+        }
+      }
+      if (cellLeft !== null && cellRight !== null && cellRight < cellLeft) {
+        cellRight = null;
       }
     }
 
-    let cellRight = null;
-    const rightLimit = Math.min(w - 2, x1 + Math.floor(w * 0.45));
-    for (let x = x1 + 1; x <= rightLimit; x++) {
-      if (_isVerticalRuleAt(rgbaData, w, h, x, y0, y1)) {
-        cellRight = Math.max(cellLeft !== null ? cellLeft : 0, (x - 1) / w);
-        break;
+    // 2. Pixel fallback for scanned/raster PDFs or any missing side
+    if (rgbaData && w > 2 && h > 2 && rgbaData.length >= w * h * 4) {
+      const x0 = Math.max(1, Math.floor(xNorm * w));
+      const x1 = Math.min(w - 2, Math.ceil((xNorm + wNorm) * w));
+      const y0 = Math.max(0, Math.floor(yNorm * h));
+      const y1 = Math.min(h - 1, Math.ceil((yNorm + hNorm) * h));
+
+      if (cellLeft === null) {
+        const leftLimit = Math.max(1, x0 - Math.floor(w * 0.30));
+        for (let x = x0 - 1; x >= leftLimit; x--) {
+          if (_isVerticalRuleAt(rgbaData, w, h, x, y0, y1)) {
+            cellLeft = (x + 1.2) / w;
+            break;
+          }
+        }
+      }
+
+      if (cellRight === null) {
+        const rightLimit = Math.min(w - 2, x1 + Math.floor(w * 0.45));
+        for (let x = x1 + 1; x <= rightLimit; x++) {
+          if (_isVerticalRuleAt(rgbaData, w, h, x, y0, y1)) {
+            cellRight = Math.max(cellLeft !== null ? cellLeft : 0, (x - 1.2) / w);
+            break;
+          }
+        }
       }
     }
     return { cellLeft, cellRight };
@@ -160,11 +238,11 @@
     let left = Math.max(0, Number(xPx) || 0);
     let right = Math.min(pw, left + Math.max(0, Number(desiredWidthPx) || 0));
     if (typeof cellLeftNorm === 'number' && Number.isFinite(cellLeftNorm) && cellLeftNorm > 0) {
-      const minLeft = cellLeftNorm * pw + 0.5;
+      const minLeft = cellLeftNorm * pw + 0.8;
       if (left < minLeft) left = Math.min(minLeft, right);
     }
     if (typeof cellRightNorm === 'number' && Number.isFinite(cellRightNorm) && cellRightNorm > 0) {
-      const maxRight = cellRightNorm * pw - 0.8;
+      const maxRight = cellRightNorm * pw - 1.0;
       if (maxRight > left) {
         right = Math.min(right, maxRight);
       }
@@ -189,6 +267,7 @@
     const rgba = pixelOpts && pixelOpts.rgbaData ? pixelOpts.rgbaData : null;
     const pixW = pixelOpts ? Math.floor(Number(pixelOpts.width) || wTotal) : 0;
     const pixH = pixelOpts ? Math.floor(Number(pixelOpts.height) || hTotal) : 0;
+    const vectorRules = pixelOpts && Array.isArray(pixelOpts.vectorRules) ? pixelOpts.vectorRules : null;
 
     const valid = (spans || [])
       .filter((s) => s && typeof s.str === 'string' && s.str.trim().length > 0)
@@ -231,7 +310,7 @@
       }
     }
 
-    // Split each baseline row into column-aware line groups (respecting vertical dividers!)
+    // Split each baseline row into column-aware line groups (respecting vector + pixel vertical dividers!)
     const lines = [];
     for (const row of rows) {
       row.items.sort((a, b) => a.leftPx - b.leftPx);
@@ -258,26 +337,43 @@
         const refH = Math.max(current.heightPx, sp.heightPx);
         const gap = sp.leftPx - current.rightPx;
         const sizeRatio = Math.max(current.ptSize, sp.ptSize) / Math.max(1, Math.min(current.ptSize, sp.ptSize));
-        let divX = -1;
-        if (rgba && pixW > 2 && pixH > 2 && sp.leftPx > current.leftPx + 4) {
-          const scanStart = Math.max(1, current.rightPx - 1);
-          const scanEnd = Math.min(pixW - 2, sp.leftPx + 1);
+        let divXNorm = -1;
+        const rowYTop = Math.min(current.topPx, sp.topPx);
+        const rowYBot = Math.max(current.bottomPx, sp.bottomPx);
+        const prevAnchor = current.leftPx + Math.min(6, (current.rightPx - current.leftPx) * 0.45);
+        const nextAnchor = sp.leftPx + Math.min(6, (sp.rightPx - sp.leftPx) * 0.55);
+
+        // 1. Check exact PDF vector vertical lines first (handles trailing spaces & watermarks 100% accurately!)
+        if (vectorRules && vectorRules.length > 0 && nextAnchor > prevAnchor + 2) {
+          const vDivX = findVectorDividerX(vectorRules, prevAnchor, nextAnchor, rowYTop, rowYBot);
+          if (vDivX >= 0) {
+            divXNorm = vDivX / wTotal;
+          }
+        }
+        // 2. Pixel fallback (for scanned/raster PDFs)
+        if (divXNorm < 0 && rgba && pixW > 2 && pixH > 2 && sp.leftPx > current.leftPx + 3) {
+          const scanPad = Math.min(4, Math.max(1, refH * 0.2));
+          const scanStart = Math.max(1, current.rightPx - scanPad);
+          const scanEnd = Math.min(pixW - 2, sp.leftPx + scanPad);
           if (scanEnd >= scanStart) {
             const scaleX = pixW / wTotal;
             const scaleY = pixH / hTotal;
-            divX = findVerticalDividerX(
+            const pDivX = findVerticalDividerX(
               rgba, pixW, pixH,
               scanStart * scaleX,
               scanEnd * scaleX,
-              Math.min(current.topPx, sp.topPx) * scaleY,
-              Math.max(current.bottomPx, sp.bottomPx) * scaleY
+              rowYTop * scaleY,
+              rowYBot * scaleY
             );
+            if (pDivX >= 0) {
+              divXNorm = pDivX / pixW;
+            }
           }
         }
-        const shouldBreak = divX >= 0 || gap > refH * 2.2 || sizeRatio > 1.45;
+        const shouldBreak = divXNorm >= 0 || gap > refH * 2.2 || sizeRatio > 1.45;
         if (shouldBreak) {
-          if (divX >= 0) {
-            current.rightDividerNorm = Math.max(0, (divX - 1) / pixW);
+          if (divXNorm >= 0) {
+            current.rightDividerNorm = Math.max(0, divXNorm - 1.2 / wTotal);
           }
           lines.push(finalizeLine(current, wTotal, hTotal));
           current = {
@@ -292,7 +388,7 @@
             italicCount: sp.italic ? 1 : 0,
             fontName: sp.fontName,
             fontFamily: sp.fontFamily,
-            leftDividerNorm: divX >= 0 ? Math.min(1, (divX + 1) / pixW) : null,
+            leftDividerNorm: divXNorm >= 0 ? Math.min(1, divXNorm + 1.2 / wTotal) : null,
             rightDividerNorm: null
           };
         } else {
@@ -431,6 +527,16 @@
       const darkRatio = samples.filter((s) => s.lum < 0.35).length / samples.length;
       if (darkRatio < 0.85) return '#FFFFFF';
       pool = samples;
+    }
+
+    // Watermark protection: if a diagonal gray watermark crosses white paper,
+    // halo pixels mix white (>= 0.94 lum) with gray instead of being uniformly shaded.
+    const lums = pool.map((s) => s.lum).sort((a, b) => a - b);
+    const whiteCount = lums.filter((l) => l >= 0.94).length;
+    const p10 = lums[Math.floor(lums.length * 0.10)];
+    const p90 = lums[Math.min(lums.length - 1, Math.floor(lums.length * 0.90))];
+    if (whiteCount / lums.length >= 0.15 || (p90 - p10) > 0.10) {
+      return '#FFFFFF';
     }
 
     const rs = pool.map((s) => s.r).sort((a, b) => a - b);
@@ -627,6 +733,7 @@
   const api = {
     resolveFontFamilyKey,
     detectCssFontFamily,
+    findVectorDividerX,
     findVerticalDividerX,
     findCellHorizontalBounds,
     clampCoverBounds,
