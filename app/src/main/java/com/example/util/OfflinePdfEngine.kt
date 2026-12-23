@@ -47,10 +47,12 @@ data class ToolOutputResult(
 
 data class PdfTransformOptions(
     val rotationDeg: Int = 0,
+    val perPageRotations: Map<Int, Int> = emptyMap(),
     val flipHorizontal: Boolean = false,
     val flipVertical: Boolean = false,
     val grayscale: Boolean = false,
     val cropMarginPercent: Int = 0,
+    val cropRectsByPage: Map<Int, NormalizedCropRect> = emptyMap(),
     val targetPageSize: PageSizePreset? = null,
     val compressionQuality: Int = 82,
     val maxRenderWidthPx: Int = 1400,
@@ -71,6 +73,7 @@ data class PdfTransformOptions(
     val batesStart: Int = 1,
     val signatureBitmap: Bitmap? = null,
     val signaturePageIndex: Int = 0,
+    val signatureTargetPages: Set<Int> = emptySet(),
     val signatureXFrac: Float = 0.55f,
     val signatureYFrac: Float = 0.72f,
     val signatureWidthFrac: Float = 0.28f,
@@ -116,7 +119,7 @@ object OfflinePdfEngine {
                     val page = renderer.openPage(pageIndex)
                     try {
                         val aspect = page.height.toFloat() / page.width.coerceAtLeast(1)
-                        val w = maxWidthPx.coerceIn(100, 420)
+                        val w = maxWidthPx.coerceIn(100, 960)
                         val h = (w * aspect).toInt().coerceAtLeast(1)
                         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                         bmp.eraseColor(AndroidColor.WHITE)
@@ -203,6 +206,18 @@ object OfflinePdfEngine {
         return cropped
     }
 
+    private fun cropBitmapByRect(src: Bitmap, rawRect: NormalizedCropRect): Bitmap {
+        val rect = ToolPrecisionLogic.clampCropRect(rawRect)
+        if (!ToolPrecisionLogic.isCustomCrop(rect)) return src
+        val dx = (src.width * rect.left).toInt().coerceIn(0, (src.width - 50).coerceAtLeast(0))
+        val dy = (src.height * rect.top).toInt().coerceIn(0, (src.height - 50).coerceAtLeast(0))
+        val nw = (src.width * rect.widthFrac).toInt().coerceIn(50.coerceAtMost(src.width - dx), src.width - dx)
+        val nh = (src.height * rect.heightFrac).toInt().coerceIn(50.coerceAtMost(src.height - dy), src.height - dy)
+        val cropped = Bitmap.createBitmap(src, dx, dy, nw, nh)
+        if (cropped !== src) src.recycle()
+        return cropped
+    }
+
     private fun transformBitmap(src: Bitmap, rotationDeg: Int, flipH: Boolean, flipV: Boolean): Bitmap {
         val rot = ((rotationDeg % 360) + 360) % 360
         if (rot == 0 && !flipH && !flipV) return src
@@ -244,16 +259,39 @@ object OfflinePdfEngine {
                 alpha = (opts.watermarkOpacity.coerceIn(0.08f, 0.85f) * 255).toInt()
                 textAlign = Paint.Align.CENTER
                 isFakeBoldText = true
-                textSize = (pageW * 0.085f).coerceIn(22f, 68f)
             }
+            val placement = ToolPrecisionLogic.computeCenteredWatermark(
+                pageWidth = pageW.toFloat(),
+                pageHeight = pageH.toFloat(),
+                text = opts.watermarkText,
+                angleDeg = 35f,
+                measureWidth = { txt, sz ->
+                    wp.textSize = sz
+                    wp.measureText(txt)
+                },
+                ascentForSize = { sz ->
+                    wp.textSize = sz
+                    wp.ascent()
+                },
+                descentForSize = { sz ->
+                    wp.textSize = sz
+                    wp.descent()
+                }
+            )
+            wp.textSize = placement.textSize
             canvas.save()
-            canvas.translate(pageW / 2f, pageH / 2f)
-            canvas.rotate(-35f)
-            canvas.drawText(opts.watermarkText, 0f, 0f, wp)
+            canvas.translate(placement.centerX, placement.centerY)
+            canvas.rotate(-placement.angleDeg)
+            canvas.drawText(opts.watermarkText, 0f, placement.baselineOffsetY, wp)
             canvas.restore()
         }
 
-        if (opts.signatureBitmap != null && opts.signaturePageIndex == pageNum1Based - 1) {
+        val sigTargets = if (opts.signatureTargetPages.isNotEmpty()) {
+            opts.signatureTargetPages
+        } else {
+            setOf(opts.signaturePageIndex)
+        }
+        if (opts.signatureBitmap != null && (pageNum1Based - 1) in sigTargets) {
             val sig = opts.signatureBitmap
             val targetW = (pageW * opts.signatureWidthFrac.coerceIn(0.12f, 0.55f))
             val aspect = sig.height.toFloat() / sig.width.coerceAtLeast(1)
@@ -342,8 +380,14 @@ object OfflinePdfEngine {
                     outPages = pages.size
                     pages.forEachIndexed { idx, pIdx ->
                         var bmp = renderPageBitmap(renderer, pIdx, opts.maxRenderWidthPx, opts.compressionQuality, opts.grayscale)
-                        if (opts.cropMarginPercent > 0) bmp = cropBitmap(bmp, opts.cropMarginPercent)
-                        bmp = transformBitmap(bmp, opts.rotationDeg, opts.flipHorizontal, opts.flipVertical)
+                        val customRect = opts.cropRectsByPage[pIdx]
+                        if (customRect != null && ToolPrecisionLogic.isCustomCrop(customRect)) {
+                            bmp = cropBitmapByRect(bmp, customRect)
+                        } else if (opts.cropMarginPercent > 0) {
+                            bmp = cropBitmap(bmp, opts.cropMarginPercent)
+                        }
+                        val pageRot = opts.perPageRotations[pIdx] ?: opts.rotationDeg
+                        bmp = transformBitmap(bmp, pageRot, opts.flipHorizontal, opts.flipVertical)
                         drawBitmapToPage(doc, bmp, idx + 1, pages.size, opts)
                         bmp.recycle()
                     }
@@ -357,6 +401,62 @@ object OfflinePdfEngine {
         } finally {
             doc.close()
         }
+    }
+
+    fun compressionPresetParams(level: Int): Pair<Int, Int> = when (level) {
+        0 -> 82 to 1350 // Light (High Quality)
+        2 -> 42 to 900  // Maximum (Smallest)
+        else -> 62 to 1120 // Balanced
+    }
+
+    suspend fun previewCompressPdf(
+        context: Context,
+        inputFile: File,
+        level: Int
+    ): ToolOutputResult = withContext(Dispatchers.IO) {
+        val (q, maxW) = compressionPresetParams(level)
+        val doc = PdfDocument()
+        var outPages = 0
+        try {
+            ParcelFileDescriptor.open(inputFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    outPages = renderer.pageCount
+                    val opts = PdfTransformOptions(compressionQuality = q, maxRenderWidthPx = maxW)
+                    for (pIdx in 0 until renderer.pageCount) {
+                        val bmp = renderPageBitmap(renderer, pIdx, opts.maxRenderWidthPx, opts.compressionQuality, false)
+                        drawBitmapToPage(doc, bmp, pIdx + 1, renderer.pageCount, opts)
+                        bmp.recycle()
+                    }
+                }
+            }
+            val cacheFile = File(workDir(context), "comp_preview_${level}_${inputFile.nameWithoutExtension}.pdf")
+            FileOutputStream(cacheFile).use { doc.writeTo(it) }
+            ToolOutputResult(
+                file = cacheFile,
+                displayName = cacheFile.name,
+                mimeType = "application/pdf",
+                pageCount = outPages,
+                inputBytes = inputFile.length(),
+                outputBytes = cacheFile.length(),
+                savedLocation = "Preview cache"
+            )
+        } finally {
+            doc.close()
+        }
+    }
+
+    suspend fun exportCachedPdf(
+        context: Context,
+        cachedFile: File,
+        inputBytes: Long,
+        pageCount: Int,
+        outputBaseName: String
+    ): ToolOutputResult = withContext(Dispatchers.IO) {
+        val safeName = sanitizeName(outputBaseName) + ".pdf"
+        val outFile = File(exportDir(context), safeName)
+        cachedFile.copyTo(outFile, overwrite = true)
+        val loc = saveToDownloads(context, outFile, "application/pdf", safeName)
+        ToolOutputResult(outFile, safeName, "application/pdf", pageCount, inputBytes, outFile.length(), loc)
     }
 
     suspend fun mergePdfs(

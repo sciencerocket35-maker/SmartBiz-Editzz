@@ -53,7 +53,9 @@ import com.example.ui.viewmodel.SmartBizViewModel
 import com.example.util.FileMetricsHelper
 import com.example.util.OfflinePdfEngine
 import com.example.util.PdfTransformOptions
+import com.example.util.SignatureScope
 import com.example.util.ToolOutputResult
+import com.example.util.ToolPrecisionLogic
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -96,8 +98,29 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
     var isProcessing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var result by remember(toolSpec.id) { mutableStateOf<ToolOutputResult?>(null) }
+    var compressionPreviews by remember(toolSpec.id) { mutableStateOf<Map<Int, ToolOutputResult>>(emptyMap()) }
+    var measuringCompressionLevels by remember(toolSpec.id) { mutableStateOf<Set<Int>>(emptySet()) }
 
     BackHandler { viewModel.navigateTo(Screen.Dashboard) }
+
+    // Measure exact compressed byte sizes automatically after uploading a PDF in Compress mode
+    val compressFileKey = if (toolSpec.id == PdfToolId.COMPRESS) pickedPdfs.firstOrNull()?.tempFile?.absolutePath else null
+    LaunchedEffect(toolSpec.id, compressFileKey) {
+        if (toolSpec.id != PdfToolId.COMPRESS || compressFileKey == null) return@LaunchedEffect
+        val entry = pickedPdfs.firstOrNull() ?: return@LaunchedEffect
+        compressionPreviews = emptyMap()
+        val ordered = listOf(options.compressionLevel, 0, 1, 2).distinct()
+        ordered.forEach { lvl ->
+            measuringCompressionLevels = measuringCompressionLevels + lvl
+            val res = runCatching {
+                OfflinePdfEngine.previewCompressPdf(context, entry.tempFile, lvl)
+            }.getOrNull()
+            measuringCompressionLevels = measuringCompressionLevels - lvl
+            if (res != null) {
+                compressionPreviews = compressionPreviews + (lvl to res)
+            }
+        }
+    }
 
     fun queryDisplayName(uri: Uri, fallback: String): String {
         return runCatching {
@@ -127,12 +150,32 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
                 options = options.copy(
                     outputBaseName = name.substringBeforeLast(".") + "_${toolSpec.shortTitle.replace(" ", "_").replace("→", "to")}",
                     signaturePageIndex = 0,
+                    signatureScope = SignatureScope.FIRST,
+                    signaturePageSpec = "1",
+                    signatureSelectedPages = setOf(0),
+                    cropRectsByPage = emptyMap(),
+                    activeCropPage = 0,
+                    perPageRotations = emptyMap(),
                     redactPageIndex = 0
                 )
-                if (toolSpec.id == PdfToolId.ORGANIZE || toolSpec.id == PdfToolId.DELETE_PAGES) {
+                val needsThumbnails = toolSpec.id in setOf(
+                    PdfToolId.ORGANIZE,
+                    PdfToolId.DELETE_PAGES,
+                    PdfToolId.ROTATE,
+                    PdfToolId.CROP_MARGINS,
+                    PdfToolId.FILL_SIGN,
+                    PdfToolId.WATERMARK
+                )
+                if (needsThumbnails) {
                     val map = mutableMapOf<Int, Bitmap>()
-                    for (i in 0 until count.coerceAtMost(24)) {
-                        OfflinePdfEngine.renderThumbnail(file, i, 200)?.let { map[i] = it }
+                    val maxPages = if (toolSpec.id == PdfToolId.WATERMARK) 1 else count.coerceAtMost(30)
+                    val maxW = when (toolSpec.id) {
+                        PdfToolId.CROP_MARGINS, PdfToolId.FILL_SIGN, PdfToolId.WATERMARK -> 720
+                        PdfToolId.ROTATE -> 280
+                        else -> 200
+                    }
+                    for (i in 0 until maxPages) {
+                        OfflinePdfEngine.renderThumbnail(file, i, maxW)?.let { map[i] = it }
                     }
                     thumbnails = map
                 }
@@ -250,28 +293,42 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
                         context, pickedPdfs.first().tempFile, baseName
                     )
                     PdfToolId.COMPRESS -> {
-                        val (q, maxW) = when (options.compressionLevel) {
-                            0 -> 82 to 1350
-                            2 -> 42 to 900
-                            else -> 62 to 1120
+                        val entry = pickedPdfs.first()
+                        val cached = compressionPreviews[options.compressionLevel]
+                        if (cached != null && cached.file.exists()) {
+                            OfflinePdfEngine.exportCachedPdf(
+                                context, cached.file, entry.tempFile.length(), cached.pageCount, baseName
+                            )
+                        } else {
+                            val (q, maxW) = OfflinePdfEngine.compressionPresetParams(options.compressionLevel)
+                            OfflinePdfEngine.transformPdf(
+                                context, entry.tempFile,
+                                opts = PdfTransformOptions(compressionQuality = q, maxRenderWidthPx = maxW, outputBaseName = baseName)
+                            )
                         }
+                    }
+                    PdfToolId.FILL_SIGN -> {
+                        val entry = pickedPdfs.first()
+                        val targetPages = ToolPrecisionLogic.resolveSignaturePages(
+                            scope = options.signatureScope,
+                            specificSpec = options.signaturePageSpec,
+                            selectedPages = options.signatureSelectedPages,
+                            pageCount = entry.pageCount
+                        )
                         OfflinePdfEngine.transformPdf(
-                            context, pickedPdfs.first().tempFile,
-                            opts = PdfTransformOptions(compressionQuality = q, maxRenderWidthPx = maxW, outputBaseName = baseName)
+                            context, entry.tempFile,
+                            opts = PdfTransformOptions(
+                                compressionQuality = 90,
+                                signatureBitmap = signatureBitmap,
+                                signaturePageIndex = targetPages.firstOrNull() ?: 0,
+                                signatureTargetPages = targetPages,
+                                signatureXFrac = options.signatureXFrac,
+                                signatureYFrac = options.signatureYFrac,
+                                signatureWidthFrac = options.signatureWidthFrac,
+                                outputBaseName = baseName
+                            )
                         )
                     }
-                    PdfToolId.FILL_SIGN -> OfflinePdfEngine.transformPdf(
-                        context, pickedPdfs.first().tempFile,
-                        opts = PdfTransformOptions(
-                            compressionQuality = 90,
-                            signatureBitmap = signatureBitmap,
-                            signaturePageIndex = options.signaturePageIndex,
-                            signatureXFrac = options.signatureXFrac,
-                            signatureYFrac = options.signatureYFrac,
-                            signatureWidthFrac = options.signatureWidthFrac,
-                            outputBaseName = baseName
-                        )
-                    )
                     PdfToolId.WATERMARK -> OfflinePdfEngine.transformPdf(
                         context, pickedPdfs.first().tempFile,
                         opts = PdfTransformOptions(
@@ -311,7 +368,12 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
                     )
                     PdfToolId.ROTATE -> OfflinePdfEngine.transformPdf(
                         context, pickedPdfs.first().tempFile,
-                        opts = PdfTransformOptions(rotationDeg = options.rotationDeg, compressionQuality = 90, outputBaseName = baseName)
+                        opts = PdfTransformOptions(
+                            rotationDeg = 0,
+                            perPageRotations = options.perPageRotations,
+                            compressionQuality = 90,
+                            outputBaseName = baseName
+                        )
                     )
                     PdfToolId.FLIP -> OfflinePdfEngine.transformPdf(
                         context, pickedPdfs.first().tempFile,
@@ -328,7 +390,12 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
                     )
                     PdfToolId.CROP_MARGINS -> OfflinePdfEngine.transformPdf(
                         context, pickedPdfs.first().tempFile,
-                        opts = PdfTransformOptions(cropMarginPercent = options.cropMarginPercent, compressionQuality = 90, outputBaseName = baseName)
+                        opts = PdfTransformOptions(
+                            cropMarginPercent = 0,
+                            cropRectsByPage = options.cropRectsByPage,
+                            compressionQuality = 90,
+                            outputBaseName = baseName
+                        )
                     )
                     PdfToolId.RESIZE -> OfflinePdfEngine.transformPdf(
                         context, pickedPdfs.first().tempFile,
@@ -629,6 +696,8 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
                         deletedPages = deletedPages,
                         signatureBitmap = signatureBitmap,
                         options = options,
+                        compressionPreviews = compressionPreviews,
+                        measuringCompressionLevels = measuringCompressionLevels,
                         onOptionsChange = { options = it },
                         onPageOrderChange = { pageOrder = it },
                         onToggleDeletePage = { pIdx ->
@@ -792,7 +861,7 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
                                 OutlinedTextField(
                                     value = renameDraft,
                                     onValueChange = { renameDraft = it },
-                                    label = { Text("Rename output file") },
+                                    label = { Text("Change output file name") },
                                     singleLine = true,
                                     shape = RoundedCornerShape(10.dp),
                                     colors = OutlinedTextFieldDefaults.colors(

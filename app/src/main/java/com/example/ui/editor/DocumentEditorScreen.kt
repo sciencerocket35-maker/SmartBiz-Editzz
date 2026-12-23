@@ -2,6 +2,7 @@ package com.example.ui.editor
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -51,7 +52,11 @@ import com.example.data.model.EditorFont
 import com.example.data.model.EditorMode
 import com.example.data.model.EditorPalette
 import com.example.data.model.ExportFormat
+import com.example.data.model.PdfFindMatch
+import com.example.data.model.PdfFormFieldOverlay
+import com.example.data.model.PdfFormFieldType
 import com.example.data.model.PdfTextAnnotation
+import com.example.data.model.PdfTool
 import com.example.data.model.colorLongToCompose
 import com.example.ui.components.GuidedFlowStrip
 import com.example.ui.components.StudioFlowStep
@@ -90,6 +95,11 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
     val findQuery by viewModel.findQuery.collectAsState()
     val replaceQuery by viewModel.replaceQuery.collectAsState()
     val matchCase by viewModel.matchCase.collectAsState()
+    val drawColorArgb by viewModel.pdfDrawColorArgb.collectAsState()
+    val drawStrokeWidth by viewModel.pdfDrawStrokeWidth.collectAsState()
+    val pdfFindMatches by viewModel.pdfFindMatches.collectAsState()
+    val pdfFindActiveIdx by viewModel.pdfFindActiveIdx.collectAsState()
+    val isScanningPdfMatches by viewModel.isScanningPdfMatches.collectAsState()
 
     val isProcessing by viewModel.isProcessingEdit.collectAsState()
     val isExporting by viewModel.isExporting.collectAsState()
@@ -106,6 +116,9 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
     val selectedAnnotation = remember(formatState.pdfAnnotations, selectedAnnotationId) {
         formatState.pdfAnnotations.firstOrNull { it.id == selectedAnnotationId }
     }
+    val activeFindMatch: PdfFindMatch? = remember(pdfFindMatches, pdfFindActiveIdx) {
+        pdfFindMatches.getOrNull(pdfFindActiveIdx)
+    }
 
     // Dialog & Inspector States
     var showTextColorDialog by remember { mutableStateOf(false) }
@@ -114,7 +127,9 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
     var showExportDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var editingAnnotation by remember { mutableStateOf<PdfTextAnnotation?>(null) }
+    var editingFormField by remember { mutableStateOf<PdfFormFieldOverlay?>(null) }
     var showInspector by remember { mutableStateOf(false) }
+    var showMobilePagesSidebar by remember { mutableStateOf(false) }
     var inspectorTab by remember { mutableIntStateOf(0) } // 0 = Find & Replace, 1 = AI Studio
     var pendingSaveAsFormat by remember { mutableStateOf(ExportFormat.PDF) }
     val isWideState = remember { mutableStateOf(false) }
@@ -123,6 +138,25 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
         contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
         uri?.let { viewModel.exportToSelectedUri(context, it, pendingSaveAsFormat) }
+    }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.addImageOverlayFromUri(context, uri)
+        } else {
+            viewModel.setActivePdfTool(PdfTool.SELECT)
+        }
+    }
+
+    val handleSelectPdfTool: (PdfTool) -> Unit = { tool ->
+        if (tool == PdfTool.IMAGE) {
+            viewModel.setActivePdfTool(PdfTool.IMAGE)
+            imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } else {
+            viewModel.setActivePdfTool(tool)
+        }
     }
 
     LaunchedEffect(notification) {
@@ -231,9 +265,14 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                             onToggleBulletList = { viewModel.runTextTransform("Bullet list") { RichTextHelper.toBulletList(it) } },
                             onToggleNumberedList = { viewModel.runTextTransform("Numbered list") { RichTextHelper.toNumberedList(it) } },
                             onClearFormatting = { viewModel.clearFormatting() },
-                            onSelectPdfTool = { viewModel.setActivePdfTool(it) },
+                            onSelectPdfTool = handleSelectPdfTool,
                             hasRealPdf = hasRealPdf,
-                            onSwitchMode = { viewModel.setEditorMode(it) }
+                            onSwitchMode = { viewModel.setEditorMode(it) },
+                            drawColorArgb = drawColorArgb,
+                            drawStrokeWidth = drawStrokeWidth,
+                            onDrawColorChange = { viewModel.setPdfDrawColor(it) },
+                            onDrawStrokeWidthChange = { viewModel.setPdfDrawStrokeWidth(it) },
+                            onTogglePagesSidebar = { showMobilePagesSidebar = !showMobilePagesSidebar }
                         )
                         }
                     }
@@ -290,7 +329,11 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                         onToggleBulletList = { viewModel.runTextTransform("Bullet list") { RichTextHelper.toBulletList(it) } },
                         onToggleNumberedList = { viewModel.runTextTransform("Numbered list") { RichTextHelper.toNumberedList(it) } },
                         onClearFormatting = { viewModel.clearFormatting() },
-                        onSelectPdfTool = { viewModel.setActivePdfTool(it) }
+                        onSelectPdfTool = handleSelectPdfTool,
+                        drawColorArgb = drawColorArgb,
+                        drawStrokeWidth = drawStrokeWidth,
+                        onDrawColorChange = { viewModel.setPdfDrawColor(it) },
+                        onDrawStrokeWidthChange = { viewModel.setPdfDrawStrokeWidth(it) }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -306,11 +349,36 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                                 activeTool = activePdfTool,
                                 selectedAnnotationId = selectedAnnotationId,
                                 zoomPercent = zoomPercent,
-                                showPageRail = isWide,
+                                showPageRail = isWide || showMobilePagesSidebar,
+                                drawColorArgb = drawColorArgb,
+                                drawStrokeWidth = drawStrokeWidth,
+                                activeFindMatch = activeFindMatch,
+                                onEnsureLogicalPages = { count -> viewModel.ensureLogicalPages(count) },
                                 onPageChange = { viewModel.setCurrentPdfPage(it) },
+                                onInsertBlankPage = { viewModel.insertBlankPdfPage() },
+                                onRotatePage = { idx -> viewModel.rotatePdfPage(idx) },
+                                onMovePage = { from, to -> viewModel.movePdfPage(from, to) },
+                                onDeletePage = { idx -> viewModel.deletePdfPage(idx) },
+                                onCloseSidebar = if (!isWide) { { showMobilePagesSidebar = false } } else null,
                                 onSelectAnnotation = { viewModel.selectAnnotation(it) },
+                                onTapDetectedLine = { line, pUid ->
+                                    editingAnnotation = viewModel.openOrCreateReplaceAnnotation(line, pUid)
+                                },
                                 onAddTextAt = { x, y -> viewModel.addPdfTextAnnotation(x, y) },
                                 onAddRectAt = { x, y, hl -> viewModel.addWhiteoutOrHighlight(x, y, hl) },
+                                onAddFormFieldAt = { type, x, y -> viewModel.addFormFieldAt(type, x, y) },
+                                onMoveFormField = { id, dx, dy -> viewModel.moveFormField(id, dx, dy) },
+                                onEditFormField = { fld -> editingFormField = fld },
+                                onToggleFormFieldChecked = { id ->
+                                    viewModel.updateFormField(id) { f -> f.copy(checked = !f.checked) }
+                                },
+                                onDeleteFormField = { id -> viewModel.deleteFormField(id) },
+                                onMoveImage = { id, dx, dy -> viewModel.moveImageOverlay(id, dx, dy) },
+                                onResizeImage = { id, dw, dh -> viewModel.resizeImageOverlay(id, dw, dh) },
+                                onRotateImage = { id -> viewModel.rotateImageOverlay(id) },
+                                onDeleteImage = { id -> viewModel.deleteImageOverlay(id) },
+                                onAddShape = { shape -> viewModel.addShapeOverlay(shape) },
+                                onDeleteShape = { id -> viewModel.deleteShapeOverlay(id) },
                                 onMoveAnnotation = { id, dx, dy ->
                                     viewModel.updateAnnotationById(id, recordHistory = false) { a ->
                                         a.copy(
@@ -321,6 +389,14 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                                 },
                                 onDeleteAnnotation = { viewModel.deleteAnnotation(it) },
                                 onEditAnnotation = { editingAnnotation = it },
+                                onToggleBoldAnnotation = { id ->
+                                    viewModel.updateAnnotationById(id, recordHistory = true) { a -> a.copy(isBold = !a.isBold) }
+                                },
+                                onStepSizeAnnotation = { id, delta ->
+                                    viewModel.updateAnnotationById(id, recordHistory = true) { a ->
+                                        a.copy(fontSizePt = (a.fontSizePt + delta).coerceIn(8f, 48f))
+                                    }
+                                },
                                 onMoveRect = { id, dx, dy -> viewModel.moveWhiteoutRect(id, dx, dy) },
                                 onDeleteRect = { viewModel.deleteWhiteoutRect(it) }
                             )
@@ -405,14 +481,29 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                             EditorInspectorContent(
                                 activeTab = inspectorTab,
                                 onTabChange = { inspectorTab = it },
+                                isPdfMode = editorMode == EditorMode.PDF_CANVAS && hasRealPdf,
                                 findQuery = findQuery,
                                 replaceQuery = replaceQuery,
                                 matchCase = matchCase,
-                                matchCount = viewModel.countFindMatches(),
+                                matchCount = if (editorMode == EditorMode.PDF_CANVAS && hasRealPdf) pdfFindMatches.size else viewModel.countFindMatches(),
+                                activePdfMatchIdx = pdfFindActiveIdx,
+                                isScanningPdf = isScanningPdfMatches,
                                 onFindChange = { viewModel.updateEditorFind(it) },
                                 onReplaceChange = { viewModel.updateEditorReplace(it) },
                                 onToggleMatchCase = { viewModel.toggleMatchCase() },
-                                onReplaceAll = { viewModel.performManualReplaceAll() },
+                                onScanPdf = {
+                                    document?.sourceFilePath?.let { p ->
+                                        val f = File(p)
+                                        if (f.exists()) viewModel.scanPdfFindMatches(f)
+                                    }
+                                },
+                                onPrevPdfMatch = { viewModel.prevPdfFindMatch() },
+                                onNextPdfMatch = { viewModel.nextPdfFindMatch() },
+                                onReplaceOnePdfMatch = { viewModel.replaceActivePdfMatch() },
+                                onReplaceAll = {
+                                    if (editorMode == EditorMode.PDF_CANVAS && hasRealPdf) viewModel.replaceAllPdfMatches()
+                                    else viewModel.performManualReplaceAll()
+                                },
                                 onRunAiAction = { viewModel.performAIAction(it) },
                                 onClose = { showInspector = false }
                             )
@@ -543,18 +634,94 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
         )
     }
 
+    editingFormField?.let { fld ->
+        var draftName by remember(fld.id) { mutableStateOf(fld.fieldName) }
+        var draftValue by remember(fld.id) { mutableStateOf(fld.value) }
+        var draftGroup by remember(fld.id) { mutableStateOf(fld.groupName) }
+        AlertDialog(
+            onDismissRequest = { editingFormField = null },
+            title = { Text("Edit ${fld.type.label}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = draftName,
+                        onValueChange = { draftName = it },
+                        label = { Text("Field name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (fld.type == PdfFormFieldType.TEXT) {
+                        OutlinedTextField(
+                            value = draftValue,
+                            onValueChange = { draftValue = it },
+                            label = { Text("Default value") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else if (fld.type == PdfFormFieldType.RADIO) {
+                        OutlinedTextField(
+                            value = draftGroup,
+                            onValueChange = { draftGroup = it },
+                            label = { Text("Radio group name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateFormField(fld.id) { cur ->
+                            cur.copy(
+                                fieldName = draftName.trim().ifBlank { cur.fieldName },
+                                value = draftValue,
+                                groupName = draftGroup.trim().ifBlank { cur.groupName }
+                            )
+                        }
+                        editingFormField = null
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        viewModel.deleteFormField(fld.id)
+                        editingFormField = null
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { editingFormField = null }) { Text("Cancel") }
+                }
+            }
+        )
+    }
+
     if (showInspector && !isWideState.value) {
         MobileInspectorHelperDialog(
             activeTab = inspectorTab,
             onTabChange = { inspectorTab = it },
+            isPdfMode = editorMode == EditorMode.PDF_CANVAS && hasRealPdf,
             findQuery = findQuery,
             replaceQuery = replaceQuery,
             matchCase = matchCase,
-            matchCount = viewModel.countFindMatches(),
+            matchCount = if (editorMode == EditorMode.PDF_CANVAS && hasRealPdf) pdfFindMatches.size else viewModel.countFindMatches(),
+            activePdfMatchIdx = pdfFindActiveIdx,
+            isScanningPdf = isScanningPdfMatches,
             onFindChange = { viewModel.updateEditorFind(it) },
             onReplaceChange = { viewModel.updateEditorReplace(it) },
             onToggleMatchCase = { viewModel.toggleMatchCase() },
-            onReplaceAll = { viewModel.performManualReplaceAll() },
+            onScanPdf = {
+                document?.sourceFilePath?.let { p ->
+                    val f = File(p)
+                    if (f.exists()) viewModel.scanPdfFindMatches(f)
+                }
+            },
+            onPrevPdfMatch = { viewModel.prevPdfFindMatch() },
+            onNextPdfMatch = { viewModel.nextPdfFindMatch() },
+            onReplaceOnePdfMatch = { viewModel.replaceActivePdfMatch() },
+            onReplaceAll = {
+                if (editorMode == EditorMode.PDF_CANVAS && hasRealPdf) viewModel.replaceAllPdfMatches()
+                else viewModel.performManualReplaceAll()
+            },
             onRunAiAction = { viewModel.performAIAction(it); showInspector = false },
             onDismiss = { showInspector = false }
         )
@@ -952,13 +1119,20 @@ private fun EditorStatusBar(
 private fun EditorInspectorContent(
     activeTab: Int,
     onTabChange: (Int) -> Unit,
+    isPdfMode: Boolean,
     findQuery: String,
     replaceQuery: String,
     matchCase: Boolean,
     matchCount: Int,
+    activePdfMatchIdx: Int,
+    isScanningPdf: Boolean,
     onFindChange: (String) -> Unit,
     onReplaceChange: (String) -> Unit,
     onToggleMatchCase: () -> Unit,
+    onScanPdf: () -> Unit,
+    onPrevPdfMatch: () -> Unit,
+    onNextPdfMatch: () -> Unit,
+    onReplaceOnePdfMatch: () -> Unit,
     onReplaceAll: () -> Unit,
     onRunAiAction: (String) -> Unit,
     onClose: () -> Unit
@@ -989,14 +1163,14 @@ private fun EditorInspectorContent(
                 OutlinedTextField(
                     value = findQuery,
                     onValueChange = onFindChange,
-                    label = { Text("Find text") },
+                    label = { Text(if (isPdfMode) "Find across all PDF pages" else "Find text") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("find_input"),
                     shape = RoundedCornerShape(10.dp),
                     trailingIcon = {
                         if (findQuery.isNotEmpty()) {
                             Text(
-                                "$matchCount",
+                                if (isPdfMode && matchCount > 0 && activePdfMatchIdx >= 0) "${activePdfMatchIdx + 1}/$matchCount" else "$matchCount",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(end = 10.dp)
@@ -1020,12 +1194,55 @@ private fun EditorInspectorContent(
                     Text("Match case", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = matchCase, onCheckedChange = { onToggleMatchCase() })
                 }
-                Button(
-                    onClick = onReplaceAll,
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("replace_all_button"),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Replace All ($matchCount)")
+                if (isPdfMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onScanPdf,
+                            enabled = !isScanningPdf && findQuery.isNotEmpty(),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("find_scan_pdf_button"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(if (isScanningPdf) "Scanning…" else "Scan PDF")
+                        }
+                        IconButton(onClick = onPrevPdfMatch, enabled = matchCount > 0) {
+                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous match")
+                        }
+                        IconButton(onClick = onNextPdfMatch, enabled = matchCount > 0) {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next match")
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onReplaceOnePdfMatch,
+                            enabled = matchCount > 0,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("replace_one_button"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Replace")
+                        }
+                        Button(
+                            onClick = onReplaceAll,
+                            enabled = matchCount > 0,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("replace_all_button"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("All ($matchCount)")
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onReplaceAll,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("replace_all_button"),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Replace All ($matchCount)")
+                    }
                 }
             }
         } else {
@@ -1077,13 +1294,20 @@ private fun EditorInspectorContent(
 private fun MobileInspectorHelperDialog(
     activeTab: Int,
     onTabChange: (Int) -> Unit,
+    isPdfMode: Boolean,
     findQuery: String,
     replaceQuery: String,
     matchCase: Boolean,
     matchCount: Int,
+    activePdfMatchIdx: Int,
+    isScanningPdf: Boolean,
     onFindChange: (String) -> Unit,
     onReplaceChange: (String) -> Unit,
     onToggleMatchCase: () -> Unit,
+    onScanPdf: () -> Unit,
+    onPrevPdfMatch: () -> Unit,
+    onNextPdfMatch: () -> Unit,
+    onReplaceOnePdfMatch: () -> Unit,
     onReplaceAll: () -> Unit,
     onRunAiAction: (String) -> Unit,
     onDismiss: () -> Unit
@@ -1097,17 +1321,24 @@ private fun MobileInspectorHelperDialog(
             )
         },
         text = {
-            Box(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+            Box(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
                 EditorInspectorContent(
                     activeTab = activeTab,
                     onTabChange = onTabChange,
+                    isPdfMode = isPdfMode,
                     findQuery = findQuery,
                     replaceQuery = replaceQuery,
                     matchCase = matchCase,
                     matchCount = matchCount,
+                    activePdfMatchIdx = activePdfMatchIdx,
+                    isScanningPdf = isScanningPdf,
                     onFindChange = onFindChange,
                     onReplaceChange = onReplaceChange,
                     onToggleMatchCase = onToggleMatchCase,
+                    onScanPdf = onScanPdf,
+                    onPrevPdfMatch = onPrevPdfMatch,
+                    onNextPdfMatch = onNextPdfMatch,
+                    onReplaceOnePdfMatch = onReplaceOnePdfMatch,
                     onReplaceAll = onReplaceAll,
                     onRunAiAction = onRunAiAction,
                     onClose = onDismiss

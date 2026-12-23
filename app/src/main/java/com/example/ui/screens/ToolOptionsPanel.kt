@@ -46,16 +46,22 @@ import com.example.ui.theme.StudioEmerald
 import com.example.ui.theme.StudioEmeraldBg
 import com.example.ui.theme.StudioEmeraldDark
 import com.example.util.FileMetricsHelper
+import com.example.util.NormalizedCropRect
+import com.example.util.SignatureScope
+import com.example.util.ToolPrecisionLogic
 import kotlin.math.roundToInt
 
 data class ToolRunnerOptionsState(
     val pageRanges: String = "",
     val splitChunkSize: Int = 2,
     val compressionLevel: Int = 1, // 0=Light, 1=Balanced, 2=Max
-    val rotationDeg: Int = 90,
+    val rotationDeg: Int = 0,
+    val perPageRotations: Map<Int, Int> = emptyMap(),
     val flipHorizontal: Boolean = true,
     val flipVertical: Boolean = false,
-    val cropMarginPercent: Int = 8,
+    val cropMarginPercent: Int = 0,
+    val cropRectsByPage: Map<Int, NormalizedCropRect> = emptyMap(),
+    val activeCropPage: Int = 0,
     val targetPageSize: PageSizePreset = PageSizePreset.A4,
     val nUpCount: Int = 2,
     val watermarkText: String = "CONFIDENTIAL",
@@ -76,6 +82,9 @@ data class ToolRunnerOptionsState(
     val metaTitle: String = "",
     val metaAuthor: String = "",
     val signaturePageIndex: Int = 0,
+    val signatureScope: SignatureScope = SignatureScope.FIRST,
+    val signaturePageSpec: String = "1",
+    val signatureSelectedPages: Set<Int> = setOf(0),
     val signatureXFrac: Float = 0.55f,
     val signatureYFrac: Float = 0.72f,
     val signatureWidthFrac: Float = 0.28f
@@ -91,6 +100,8 @@ fun ToolOptionsPanel(
     deletedPages: Set<Int>,
     signatureBitmap: Bitmap?,
     options: ToolRunnerOptionsState,
+    compressionPreviews: Map<Int, com.example.util.ToolOutputResult> = emptyMap(),
+    measuringCompressionLevels: Set<Int> = emptySet(),
     onOptionsChange: (ToolRunnerOptionsState) -> Unit,
     onPageOrderChange: (List<Int>) -> Unit,
     onToggleDeletePage: (Int) -> Unit,
@@ -328,37 +339,92 @@ fun ToolOptionsPanel(
                 }
 
                 PdfToolId.COMPRESS -> {
-                    val est = FileMetricsHelper.estimateCompressedSize(inputBytes, options.compressionLevel)
-                    Text("Compression strength:", style = MaterialTheme.typography.labelLarge, color = LightTextPrimary)
-                    ChoiceChipRow(
-                        items = listOf(0 to "Light (High Q)", 1 to "Balanced", 2 to "Maximum"),
-                        selected = options.compressionLevel,
-                        onSelect = { onOptionsChange(options.copy(compressionLevel = it)) }
-                    )
+                    val activePreview = compressionPreviews[options.compressionLevel]
+                    val activeMeasuring = measuringCompressionLevels.contains(options.compressionLevel)
+                    Text("Compression strength (exact measured size):", style = MaterialTheme.typography.labelLarge, color = LightTextPrimary)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Light (High Q)", 1 to "Balanced", 2 to "Maximum").forEach { (lvl, label) ->
+                            val isSelected = options.compressionLevel == lvl
+                            val prev = compressionPreviews[lvl]
+                            val isBusy = measuringCompressionLevels.contains(lvl)
+                            val cmp = prev?.let { FileMetricsHelper.compareSizes(inputBytes, it.outputBytes) }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) StudioEmeraldBg else Color.White,
+                                border = BorderStroke(if (isSelected) 1.8.dp else 1.dp, if (isSelected) StudioEmerald else LightOutline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onOptionsChange(options.copy(compressionLevel = lvl)) }
+                                    .testTag("compress_preset_$lvl")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) StudioEmeraldDark else LightTextPrimary
+                                    )
+                                    if (prev != null && cmp != null) {
+                                        Text(
+                                            text = "${FileMetricsHelper.formatBytes(prev.outputBytes)}  (${cmp.badgeLabel})",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = when {
+                                                cmp.isSmaller -> StudioEmeraldDark
+                                                cmp.isSame -> LightTextSecondary
+                                                else -> Color(0xFFB45309)
+                                            }
+                                        )
+                                    } else if (isBusy) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            CircularProgressIndicator(strokeWidth = 2.dp, color = StudioEmerald, modifier = Modifier.size(14.dp))
+                                            Text("Measuring…", style = MaterialTheme.typography.labelSmall, color = LightTextMuted)
+                                        }
+                                    } else {
+                                        Text("Queued", style = MaterialTheme.typography.labelSmall, color = LightTextMuted)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (inputBytes > 0L) {
+                        val cmp = activePreview?.let { FileMetricsHelper.compareSizes(inputBytes, it.outputBytes) }
+                        val isLarger = cmp != null && !cmp.isSmaller && !cmp.isSame
                         Surface(
-                            color = StudioEmeraldBg,
+                            color = if (isLarger) Color(0xFFFFFBEB) else StudioEmeraldBg,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, StudioEmerald.copy(alpha = 0.35f)),
+                            border = BorderStroke(1.dp, if (isLarger) Color(0xFFF59E0B) else StudioEmerald.copy(alpha = 0.35f)),
                             modifier = Modifier.fillMaxWidth().testTag("compress_estimate_badge")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Current: ${FileMetricsHelper.formatBytes(inputBytes)}",
+                                    text = "Original: ${FileMetricsHelper.formatBytes(inputBytes)}",
                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = LightTextSecondary
                                 )
                                 Text(
-                                    text = est.label,
+                                    text = when {
+                                        activePreview != null && cmp != null ->
+                                            if (isLarger) "Already compact • ${FileMetricsHelper.formatBytes(activePreview.outputBytes)}"
+                                            else "Exact: ${FileMetricsHelper.formatBytes(activePreview.outputBytes)}"
+                                        activeMeasuring -> "Computing exact size…"
+                                        else -> "Ready to measure"
+                                    },
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = StudioEmeraldDark
+                                    color = if (isLarger) Color(0xFFB45309) else StudioEmeraldDark
                                 )
                             }
                         }
@@ -377,32 +443,35 @@ fun ToolOptionsPanel(
                         Spacer(Modifier.width(8.dp))
                         Text(if (signatureBitmap == null) "Create Signature (Draw or Type)" else "Replace Signature", fontWeight = FontWeight.Bold)
                     }
-                    if (signatureBitmap != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(72.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFF8FAFC))
-                                .border(1.dp, LightOutline, RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                bitmap = signatureBitmap.asImageBitmap(),
-                                contentDescription = "Your signature preview",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxHeight().padding(8.dp)
+                    SmartSignatureScopeControls(
+                        pageCount = pageCount,
+                        thumbnails = thumbnails,
+                        signatureBitmap = signatureBitmap,
+                        scope = options.signatureScope,
+                        pageSpec = options.signaturePageSpec,
+                        selectedPages = options.signatureSelectedPages,
+                        sigXFrac = options.signatureXFrac,
+                        sigYFrac = options.signatureYFrac,
+                        sigWidthFrac = options.signatureWidthFrac,
+                        onScopeChange = { newScope -> onOptionsChange(options.copy(signatureScope = newScope)) },
+                        onSpecChange = { newSpec ->
+                            val parsed = ToolPrecisionLogic.parseTargetPages(newSpec, pageCount)
+                            onOptionsChange(options.copy(signaturePageSpec = newSpec, signatureSelectedPages = parsed))
+                        },
+                        onTogglePage = { idx ->
+                            val cur = ToolPrecisionLogic.resolveSignaturePages(
+                                SignatureScope.SPECIFIC, options.signaturePageSpec, options.signatureSelectedPages, pageCount
+                            ).toMutableSet()
+                            if (idx in cur && cur.size > 1) cur.remove(idx) else cur.add(idx)
+                            val sorted = cur.sorted()
+                            onOptionsChange(
+                                options.copy(
+                                    signatureSelectedPages = sorted.toSet(),
+                                    signaturePageSpec = sorted.joinToString(", ") { (it + 1).toString() }
+                                )
                             )
                         }
-                    }
-                    if (pageCount > 1) {
-                        SliderRow(
-                            label = "Page number: ${options.signaturePageIndex + 1} of $pageCount",
-                            value = options.signaturePageIndex.toFloat(),
-                            range = 0f..(pageCount - 1).toFloat(),
-                            onValueChange = { onOptionsChange(options.copy(signaturePageIndex = it.roundToInt())) }
-                        )
-                    }
+                    )
                     SliderRow(
                         label = "Horizontal position: ${(options.signatureXFrac * 100).roundToInt()}%",
                         value = options.signatureXFrac,
@@ -429,7 +498,7 @@ fun ToolOptionsPanel(
                         onValueChange = { onOptionsChange(options.copy(watermarkText = it)) },
                         label = { Text("Watermark text") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("watermark_text_input"),
                         shape = RoundedCornerShape(10.dp)
                     )
                     SliderRow(
@@ -437,6 +506,11 @@ fun ToolOptionsPanel(
                         value = options.watermarkOpacity,
                         range = 0.1f..0.8f,
                         onValueChange = { onOptionsChange(options.copy(watermarkOpacity = it)) }
+                    )
+                    WatermarkLivePreview(
+                        thumbnail = thumbnails[0],
+                        watermarkText = options.watermarkText,
+                        opacity = options.watermarkOpacity
                     )
                 }
 
@@ -514,11 +588,27 @@ fun ToolOptionsPanel(
                 }
 
                 PdfToolId.ROTATE -> {
-                    Text("Rotation angle:", style = MaterialTheme.typography.labelLarge, color = LightTextPrimary)
-                    ChoiceChipRow(
-                        items = listOf(90 to "90° Right", 180 to "180°", 270 to "270° Left"),
-                        selected = options.rotationDeg,
-                        onSelect = { onOptionsChange(options.copy(rotationDeg = it)) }
+                    VisualRotateStudio(
+                        pageCount = pageCount,
+                        thumbnails = thumbnails,
+                        perPageRotations = options.perPageRotations,
+                        onRotateAll = { delta ->
+                            onOptionsChange(
+                                options.copy(
+                                    perPageRotations = ToolPrecisionLogic.rotateAllPagesMap(options.perPageRotations, pageCount, delta)
+                                )
+                            )
+                        },
+                        onResetAll = {
+                            onOptionsChange(options.copy(perPageRotations = emptyMap()))
+                        },
+                        onRotateSingle = { idx, delta ->
+                            onOptionsChange(
+                                options.copy(
+                                    perPageRotations = ToolPrecisionLogic.rotateSinglePageMap(options.perPageRotations, idx, delta)
+                                )
+                            )
+                        }
                     )
                 }
 
@@ -542,11 +632,24 @@ fun ToolOptionsPanel(
                 }
 
                 PdfToolId.CROP_MARGINS -> {
-                    SliderRow(
-                        label = "Trim margin from each edge: ${options.cropMarginPercent}%",
-                        value = options.cropMarginPercent.toFloat(),
-                        range = 0f..28f,
-                        onValueChange = { onOptionsChange(options.copy(cropMarginPercent = it.roundToInt())) }
+                    VisualCropStudio(
+                        pageCount = pageCount,
+                        thumbnails = thumbnails,
+                        cropRectsByPage = options.cropRectsByPage,
+                        activePage = options.activeCropPage,
+                        onActivePageChange = { idx -> onOptionsChange(options.copy(activeCropPage = idx)) },
+                        onUpdatePageCrop = { idx, rect ->
+                            onOptionsChange(options.copy(cropRectsByPage = options.cropRectsByPage + (idx to rect)))
+                        },
+                        onCropAllPages = { rect ->
+                            onOptionsChange(options.copy(cropRectsByPage = ToolPrecisionLogic.cloneCropToAllPages(rect, pageCount)))
+                        },
+                        onResetPage = { idx ->
+                            onOptionsChange(options.copy(cropRectsByPage = options.cropRectsByPage - idx))
+                        },
+                        onResetAll = {
+                            onOptionsChange(options.copy(cropRectsByPage = emptyMap()))
+                        }
                     )
                 }
 

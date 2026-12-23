@@ -20,6 +20,14 @@ import com.example.data.model.EditorFont
 import com.example.data.model.EditorMode
 import com.example.data.model.ExportFormat
 import com.example.data.model.PageSizePreset
+import com.example.data.model.PdfDetectedLine
+import com.example.data.model.PdfFindMatch
+import com.example.data.model.PdfFormFieldOverlay
+import com.example.data.model.PdfFormFieldType
+import com.example.data.model.PdfImageOverlay
+import com.example.data.model.PdfLogicalPage
+import com.example.data.model.PdfProLogic
+import com.example.data.model.PdfShapeOverlay
 import com.example.data.model.PdfTextAnnotation
 import com.example.data.model.PdfTool
 import com.example.data.model.PdfToolId
@@ -31,6 +39,7 @@ import com.example.util.DocumentExportManager
 import com.example.util.DocumentTemplate
 import com.example.util.ExportResult
 import com.example.util.FileMetricsHelper
+import com.example.util.PdfBoxTextExtractor
 import com.example.util.RichTextHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -154,6 +163,25 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
 
     private val _matchCase = MutableStateFlow(false)
     val matchCase: StateFlow<Boolean> = _matchCase.asStateFlow()
+
+    // Sejda Pro PDF Editor State
+    private val _pdfDrawColorArgb = MutableStateFlow(0xFF047857L)
+    val pdfDrawColorArgb: StateFlow<Long> = _pdfDrawColorArgb.asStateFlow()
+
+    private val _pdfDrawStrokeWidth = MutableStateFlow(3f)
+    val pdfDrawStrokeWidth: StateFlow<Float> = _pdfDrawStrokeWidth.asStateFlow()
+
+    private val _pdfFindMatches = MutableStateFlow<List<PdfFindMatch>>(emptyList())
+    val pdfFindMatches: StateFlow<List<PdfFindMatch>> = _pdfFindMatches.asStateFlow()
+
+    private val _pdfFindActiveIdx = MutableStateFlow(-1)
+    val pdfFindActiveIdx: StateFlow<Int> = _pdfFindActiveIdx.asStateFlow()
+
+    private val _isScanningPdfMatches = MutableStateFlow(false)
+    val isScanningPdfMatches: StateFlow<Boolean> = _isScanningPdfMatches.asStateFlow()
+
+    private val _detectedPdfLinesByOrigPage = MutableStateFlow<Map<Int, List<PdfDetectedLine>>>(emptyMap())
+    val detectedPdfLinesByOrigPage: StateFlow<Map<Int, List<PdfDetectedLine>>> = _detectedPdfLinesByOrigPage.asStateFlow()
 
     // Status / Export / AI
     private val _isProcessingEdit = MutableStateFlow(false)
@@ -710,12 +738,19 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
         } else {
             EditorMode.PRO_TEXT
         }
-        _activePdfTool.value = PdfTool.SELECT
+        _activePdfTool.value = if (hasRealPdf && (openInPdfMode || document.extension.equals("pdf", true))) {
+            PdfTool.EDIT_TEXT
+        } else {
+            PdfTool.SELECT
+        }
         _selectedAnnotationId.value = null
         _currentPdfPage.value = 0
         _zoomPercent.value = 100
         _findQuery.value = ""
         _replaceQuery.value = ""
+        _pdfFindMatches.value = emptyList()
+        _pdfFindActiveIdx.value = -1
+        _detectedPdfLinesByOrigPage.value = emptyMap()
         _hasUnsavedChanges.value = false
         _lastExportedFile.value = null
 
@@ -971,7 +1006,11 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
                 pageSize = cur.pageSize,
                 pageMarginPt = cur.pageMarginPt,
                 pdfAnnotations = cur.pdfAnnotations,
-                whiteoutRects = cur.whiteoutRects
+                whiteoutRects = cur.whiteoutRects,
+                logicalPages = cur.logicalPages,
+                imageOverlays = cur.imageOverlays,
+                formFields = cur.formFields,
+                shapes = cur.shapes
             )
         }
         updateFormatAndRecord(next)
@@ -1018,11 +1057,133 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
         _selectedAnnotationId.value = id
     }
 
+    fun setPdfDrawColor(colorArgb: Long) {
+        _pdfDrawColorArgb.value = colorArgb
+    }
+
+    fun setPdfDrawStrokeWidth(width: Float) {
+        _pdfDrawStrokeWidth.value = width.coerceIn(1.5f, 12f)
+    }
+
+    fun currentLogicalPageUid(): String {
+        val pages = _formatState.value.logicalPages
+        val idx = _currentPdfPage.value
+        return pages.getOrNull(idx)?.pageUid ?: ""
+    }
+
+    fun ensureLogicalPages(sourcePageCount: Int) {
+        if (sourcePageCount <= 0) return
+        val cur = _formatState.value
+        if (cur.logicalPages.isNotEmpty()) return
+        val initialized = PdfProLogic.createInitialPages(sourcePageCount)
+        val firstUid = initialized.firstOrNull()?.pageUid.orEmpty()
+        val patchedAnns = cur.pdfAnnotations.map { ann ->
+            if (ann.pageUid.isEmpty()) {
+                ann.copy(pageUid = initialized.getOrNull(ann.pageIndex)?.pageUid ?: firstUid)
+            } else ann
+        }
+        val patchedRects = cur.whiteoutRects.map { r ->
+            if (r.pageUid.isEmpty()) {
+                r.copy(pageUid = initialized.getOrNull(r.pageIndex)?.pageUid ?: firstUid)
+            } else r
+        }
+        _formatState.value = cur.copy(
+            logicalPages = initialized,
+            pdfAnnotations = patchedAnns,
+            whiteoutRects = patchedRects
+        )
+    }
+
+    fun insertBlankPdfPage() {
+        val cur = _formatState.value
+        val base = cur.logicalPages.ifEmpty { PdfProLogic.createInitialPages(1) }
+        val next = PdfProLogic.insertBlankPage(base, _currentPdfPage.value)
+        updateFormatAndRecord(cur.copy(logicalPages = next))
+        _currentPdfPage.value = (_currentPdfPage.value + 1).coerceIn(0, next.lastIndex)
+        _selectedAnnotationId.value = null
+        _editorNotification.value = "Inserted blank page."
+    }
+
+    fun rotatePdfPage(index: Int) {
+        val cur = _formatState.value
+        val base = cur.logicalPages.ifEmpty { return }
+        val next = PdfProLogic.rotatePage(base, index, 90)
+        updateFormatAndRecord(cur.copy(logicalPages = next))
+    }
+
+    fun movePdfPage(fromIndex: Int, toIndex: Int) {
+        val cur = _formatState.value
+        val base = cur.logicalPages.ifEmpty { return }
+        if (fromIndex !in base.indices || toIndex !in base.indices || fromIndex == toIndex) return
+        val next = PdfProLogic.movePage(base, fromIndex, toIndex)
+        updateFormatAndRecord(cur.copy(logicalPages = next))
+        if (_currentPdfPage.value == fromIndex) _currentPdfPage.value = toIndex
+        else if (_currentPdfPage.value == toIndex) _currentPdfPage.value = fromIndex
+    }
+
+    fun deletePdfPage(index: Int) {
+        val cur = _formatState.value
+        val base = cur.logicalPages.ifEmpty { return }
+        if (base.size <= 1 || index !in base.indices) return
+        val removedUid = base[index].pageUid
+        val next = PdfProLogic.deletePage(base, index)
+        updateFormatAndRecord(
+            cur.copy(
+                logicalPages = next,
+                pdfAnnotations = cur.pdfAnnotations.filterNot { it.pageUid == removedUid },
+                whiteoutRects = cur.whiteoutRects.filterNot { it.pageUid == removedUid },
+                imageOverlays = cur.imageOverlays.filterNot { it.pageUid == removedUid },
+                formFields = cur.formFields.filterNot { it.pageUid == removedUid },
+                shapes = cur.shapes.filterNot { it.pageUid == removedUid }
+            )
+        )
+        _currentPdfPage.value = _currentPdfPage.value.coerceIn(0, next.lastIndex)
+        _selectedAnnotationId.value = null
+    }
+
+    fun openOrCreateReplaceAnnotation(line: PdfDetectedLine, pageUid: String): PdfTextAnnotation {
+        val cur = _formatState.value
+        val existing = cur.pdfAnnotations.firstOrNull { ann ->
+            ann.isReplace &&
+                (if (pageUid.isNotEmpty()) ann.pageUid == pageUid else ann.pageIndex == _currentPdfPage.value) &&
+                kotlin.math.abs(ann.xFraction - line.xFraction) < 0.02f &&
+                kotlin.math.abs(ann.yFraction - line.yFraction) < 0.015f
+        }
+        if (existing != null) {
+            _selectedAnnotationId.value = existing.id
+            return existing
+        }
+        val newAnn = PdfTextAnnotation(
+            id = UUID.randomUUID().toString(),
+            pageIndex = _currentPdfPage.value,
+            pageUid = pageUid,
+            isReplace = true,
+            xFraction = line.xFraction,
+            yFraction = line.yFraction,
+            widthFraction = (line.widthFraction + 0.02f).coerceIn(0.06f, 1f - line.xFraction),
+            heightFraction = line.heightFraction.coerceAtLeast(0.018f),
+            text = line.text,
+            fontKey = cur.fontKey,
+            fontSizePt = line.fontSizePt.coerceIn(7f, 44f),
+            textColorArgb = 0xFF14181FL,
+            backgroundColorArgb = line.sampledBgArgb,
+            isBold = line.isBold,
+            isItalic = line.isItalic,
+            isUnderline = false,
+            alignment = EditorAlign.LEFT
+        )
+        updateFormatAndRecord(cur.copy(pdfAnnotations = cur.pdfAnnotations + newAnn))
+        _selectedAnnotationId.value = newAnn.id
+        return newAnn
+    }
+
     fun addPdfTextAnnotation(xFraction: Float, yFraction: Float) {
         val cur = _formatState.value
         val newAnn = PdfTextAnnotation(
             id = UUID.randomUUID().toString(),
             pageIndex = _currentPdfPage.value,
+            pageUid = currentLogicalPageUid(),
+            isReplace = false,
             xFraction = xFraction.coerceIn(0.02f, 0.72f),
             yFraction = yFraction.coerceIn(0.02f, 0.88f),
             widthFraction = 0.42f,
@@ -1030,7 +1191,7 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
             fontKey = cur.fontKey,
             fontSizePt = cur.fontSizeSp.coerceIn(10f, 36f),
             textColorArgb = cur.textColorArgb,
-            backgroundColorArgb = cur.highlightColorArgb,
+            backgroundColorArgb = if (((cur.highlightColorArgb ushr 24) and 0xFFL) > 0L) cur.highlightColorArgb else 0xFFFFFFFFL,
             isBold = cur.isBold,
             isItalic = cur.isItalic,
             isUnderline = cur.isUnderline,
@@ -1038,7 +1199,7 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
         )
         updateFormatAndRecord(cur.copy(pdfAnnotations = cur.pdfAnnotations + newAnn))
         _selectedAnnotationId.value = newAnn.id
-        _activePdfTool.value = PdfTool.SELECT
+        _activePdfTool.value = PdfTool.EDIT_TEXT
     }
 
     fun updateSelectedAnnotation(transform: (PdfTextAnnotation) -> PdfTextAnnotation) {
@@ -1073,6 +1234,7 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
         val rect = WhiteoutRect(
             id = UUID.randomUUID().toString(),
             pageIndex = _currentPdfPage.value,
+            pageUid = currentLogicalPageUid(),
             xFraction = xFraction.coerceIn(0.02f, 0.72f),
             yFraction = yFraction.coerceIn(0.02f, 0.90f),
             widthFraction = 0.34f,
@@ -1100,6 +1262,274 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
             }
         )
         _hasUnsavedChanges.value = true
+    }
+
+    // --- Image Overlays (zero-permission PickVisualMedia) ---
+
+    fun addImageOverlayFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            val savedFile = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(context.filesDir, "editor_images").apply { mkdirs() }
+                    val outFile = File(dir, "img_${UUID.randomUUID().toString().take(8)}.png")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                    }
+                    outFile.takeIf { it.exists() && it.length() > 0L }
+                }.getOrNull()
+            }
+            if (savedFile == null) {
+                _editorNotification.value = "Could not load selected image."
+                return@launch
+            }
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(savedFile.absolutePath, bounds)
+            val ratio = if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                bounds.outHeight.toFloat() / bounds.outWidth.toFloat()
+            } else 0.7f
+            val wFrac = 0.28f
+            val hFrac = (wFrac * ratio * 0.72f).coerceIn(0.08f, 0.45f)
+            val overlay = PdfImageOverlay(
+                id = UUID.randomUUID().toString(),
+                pageUid = currentLogicalPageUid(),
+                pageIndex = _currentPdfPage.value,
+                filePath = savedFile.absolutePath,
+                xFraction = 0.18f,
+                yFraction = 0.18f,
+                widthFraction = wFrac,
+                heightFraction = hFrac,
+                rotationDeg = 0
+            )
+            updateFormatAndRecord(_formatState.value.copy(imageOverlays = _formatState.value.imageOverlays + overlay))
+            _activePdfTool.value = PdfTool.SELECT
+            _editorNotification.value = "Image added — drag, resize, or rotate."
+        }
+    }
+
+    fun moveImageOverlay(id: String, dxFraction: Float, dyFraction: Float) {
+        val cur = _formatState.value
+        _formatState.value = cur.copy(
+            imageOverlays = cur.imageOverlays.map { img ->
+                if (img.id == id) {
+                    img.copy(
+                        xFraction = (img.xFraction + dxFraction).coerceIn(0f, 1f - img.widthFraction),
+                        yFraction = (img.yFraction + dyFraction).coerceIn(0f, 1f - img.heightFraction)
+                    )
+                } else img
+            }
+        )
+        _hasUnsavedChanges.value = true
+    }
+
+    fun resizeImageOverlay(id: String, dwFraction: Float, dhFraction: Float) {
+        val cur = _formatState.value
+        _formatState.value = cur.copy(
+            imageOverlays = cur.imageOverlays.map { img ->
+                if (img.id == id) {
+                    val nw = (img.widthFraction + dwFraction).coerceIn(0.08f, 1f - img.xFraction)
+                    val nh = (img.heightFraction + dhFraction).coerceIn(0.06f, 1f - img.yFraction)
+                    img.copy(widthFraction = nw, heightFraction = nh)
+                } else img
+            }
+        )
+        _hasUnsavedChanges.value = true
+    }
+
+    fun rotateImageOverlay(id: String) {
+        val cur = _formatState.value
+        updateFormatAndRecord(
+            cur.copy(
+                imageOverlays = cur.imageOverlays.map { img ->
+                    if (img.id == id) img.copy(rotationDeg = (img.rotationDeg + 90) % 360) else img
+                }
+            )
+        )
+    }
+
+    fun deleteImageOverlay(id: String) {
+        val cur = _formatState.value
+        updateFormatAndRecord(cur.copy(imageOverlays = cur.imageOverlays.filterNot { it.id == id }))
+    }
+
+    // --- Interactive Fillable AcroForm Fields ---
+
+    fun addFormFieldAt(type: PdfFormFieldType, xFraction: Float, yFraction: Float) {
+        val cur = _formatState.value
+        val count = cur.formFields.size + 1
+        val isText = type == PdfFormFieldType.TEXT
+        val field = PdfFormFieldOverlay(
+            id = UUID.randomUUID().toString(),
+            pageUid = currentLogicalPageUid(),
+            pageIndex = _currentPdfPage.value,
+            type = type,
+            fieldName = "${type.key}_$count",
+            label = when (type) {
+                PdfFormFieldType.TEXT -> "Text Field"
+                PdfFormFieldType.CHECKBOX -> "Check"
+                PdfFormFieldType.RADIO -> "Option $count"
+            },
+            value = "",
+            checked = false,
+            groupName = "radio_group_1",
+            xFraction = xFraction.coerceIn(0.02f, 0.72f),
+            yFraction = yFraction.coerceIn(0.02f, 0.90f),
+            widthFraction = if (isText) 0.28f else 0.045f,
+            heightFraction = if (isText) 0.042f else 0.032f
+        )
+        updateFormatAndRecord(cur.copy(formFields = cur.formFields + field))
+        _activePdfTool.value = PdfTool.SELECT
+    }
+
+    fun moveFormField(id: String, dxFraction: Float, dyFraction: Float) {
+        val cur = _formatState.value
+        _formatState.value = cur.copy(
+            formFields = cur.formFields.map { f ->
+                if (f.id == id) {
+                    f.copy(
+                        xFraction = (f.xFraction + dxFraction).coerceIn(0f, 1f - f.widthFraction),
+                        yFraction = (f.yFraction + dyFraction).coerceIn(0f, 1f - f.heightFraction)
+                    )
+                } else f
+            }
+        )
+        _hasUnsavedChanges.value = true
+    }
+
+    fun updateFormField(id: String, transform: (PdfFormFieldOverlay) -> PdfFormFieldOverlay) {
+        val cur = _formatState.value
+        updateFormatAndRecord(cur.copy(formFields = cur.formFields.map { if (it.id == id) transform(it) else it }))
+    }
+
+    fun deleteFormField(id: String) {
+        val cur = _formatState.value
+        updateFormatAndRecord(cur.copy(formFields = cur.formFields.filterNot { it.id == id }))
+    }
+
+    // --- Freehand Pencil & Shapes ---
+
+    fun addShapeOverlay(shape: PdfShapeOverlay) {
+        val cur = _formatState.value
+        updateFormatAndRecord(cur.copy(shapes = cur.shapes + shape))
+    }
+
+    fun deleteShapeOverlay(id: String) {
+        val cur = _formatState.value
+        updateFormatAndRecord(cur.copy(shapes = cur.shapes.filterNot { it.id == id }))
+    }
+
+    // --- Multi-Page PDF Find & Replace ---
+
+    fun scanPdfFindMatches(pdfFile: File) {
+        val q = _findQuery.value
+        if (q.isEmpty()) {
+            _pdfFindMatches.value = emptyList()
+            _pdfFindActiveIdx.value = -1
+            return
+        }
+        viewModelScope.launch {
+            _isScanningPdfMatches.value = true
+            val cache = _detectedPdfLinesByOrigPage.value.ifEmpty {
+                PdfBoxTextExtractor.extractLinesAllPages(pdfFile).also {
+                    _detectedPdfLinesByOrigPage.value = it
+                }
+            }
+            val logicalPages = _formatState.value.logicalPages.ifEmpty {
+                PdfProLogic.createInitialPages(cache.size.coerceAtLeast(1))
+            }
+            val pagesWithLines = logicalPages.map { lp ->
+                val lines = lp.origPageIndex?.let { cache[it] }.orEmpty()
+                lp.pageUid to lines
+            }
+            val matches = PdfProLogic.findMatchesAcrossPages(pagesWithLines, q, _matchCase.value)
+            _pdfFindMatches.value = matches
+            _pdfFindActiveIdx.value = if (matches.isNotEmpty()) 0 else -1
+            if (matches.isNotEmpty()) {
+                _currentPdfPage.value = matches.first().logicalPageIndex
+            }
+            _isScanningPdfMatches.value = false
+        }
+    }
+
+    fun nextPdfFindMatch() {
+        val list = _pdfFindMatches.value
+        if (list.isEmpty()) return
+        val next = (_pdfFindActiveIdx.value + 1) % list.size
+        _pdfFindActiveIdx.value = next
+        _currentPdfPage.value = list[next].logicalPageIndex
+    }
+
+    fun prevPdfFindMatch() {
+        val list = _pdfFindMatches.value
+        if (list.isEmpty()) return
+        val prev = if (_pdfFindActiveIdx.value <= 0) list.lastIndex else _pdfFindActiveIdx.value - 1
+        _pdfFindActiveIdx.value = prev
+        _currentPdfPage.value = list[prev].logicalPageIndex
+    }
+
+    fun replaceActivePdfMatch() {
+        val list = _pdfFindMatches.value
+        val idx = _pdfFindActiveIdx.value
+        val q = _findQuery.value
+        val rep = _replaceQuery.value
+        if (idx !in list.indices || q.isEmpty()) return
+        val m = list[idx]
+        val replaced = PdfProLogic.replaceLineText(m.line.text, q, rep, _matchCase.value)
+        _currentPdfPage.value = m.logicalPageIndex
+        val ann = openOrCreateReplaceAnnotation(m.line, m.pageUid)
+        updateAnnotationById(ann.id, recordHistory = true) { it.copy(text = replaced) }
+        val nextList = list.filterNot { it.pageUid == m.pageUid && it.lineIndex == m.lineIndex }
+        _pdfFindMatches.value = nextList
+        _pdfFindActiveIdx.value = if (nextList.isEmpty()) -1 else idx.coerceAtMost(nextList.lastIndex)
+        _editorNotification.value = "Replaced match on page ${m.logicalPageIndex + 1}."
+    }
+
+    fun replaceAllPdfMatches() {
+        val list = _pdfFindMatches.value
+        val q = _findQuery.value
+        val rep = _replaceQuery.value
+        if (list.isEmpty() || q.isEmpty()) {
+            _editorNotification.value = "Scan matches first."
+            return
+        }
+        val grouped = list.distinctBy { "${it.pageUid}_${it.lineIndex}" }
+        val cur = _formatState.value
+        val nextAnns = cur.pdfAnnotations.toMutableList()
+        grouped.forEach { m ->
+            val replaced = PdfProLogic.replaceLineText(m.line.text, q, rep, _matchCase.value)
+            val existingIdx = nextAnns.indexOfFirst { ann ->
+                ann.isReplace &&
+                    (if (m.pageUid.isNotEmpty()) ann.pageUid == m.pageUid else ann.pageIndex == m.logicalPageIndex) &&
+                    kotlin.math.abs(ann.xFraction - m.line.xFraction) < 0.02f &&
+                    kotlin.math.abs(ann.yFraction - m.line.yFraction) < 0.015f
+            }
+            if (existingIdx >= 0) {
+                nextAnns[existingIdx] = nextAnns[existingIdx].copy(text = replaced)
+            } else {
+                nextAnns.add(
+                    PdfTextAnnotation(
+                        id = UUID.randomUUID().toString(),
+                        pageIndex = m.logicalPageIndex,
+                        pageUid = m.pageUid,
+                        isReplace = true,
+                        xFraction = m.line.xFraction,
+                        yFraction = m.line.yFraction,
+                        widthFraction = (m.line.widthFraction + 0.02f).coerceIn(0.06f, 1f - m.line.xFraction),
+                        heightFraction = m.line.heightFraction.coerceAtLeast(0.018f),
+                        text = replaced,
+                        fontKey = cur.fontKey,
+                        fontSizePt = m.line.fontSizePt.coerceIn(7f, 44f),
+                        textColorArgb = 0xFF14181FL,
+                        backgroundColorArgb = m.line.sampledBgArgb,
+                        isBold = m.line.isBold,
+                        isItalic = m.line.isItalic
+                    )
+                )
+            }
+        }
+        updateFormatAndRecord(cur.copy(pdfAnnotations = nextAnns))
+        _pdfFindMatches.value = emptyList()
+        _pdfFindActiveIdx.value = -1
+        _editorNotification.value = "Replaced ${grouped.size} line${if (grouped.size == 1) "" else "s"} across PDF."
     }
 
     // --- Find & Replace ---

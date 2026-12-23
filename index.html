@@ -368,20 +368,52 @@
 
     <!-- PDF Canvas Tool Strip (shown in PDF mode) -->
     <div id="pdf-toolbar" class="pdf-toolbar hidden">
-      <button class="pdf-tool active" data-pdf-tool="select" type="button">Select / Drag</button>
-      <button class="pdf-tool" data-pdf-tool="text" type="button">+ Add Text</button>
-      <button class="pdf-tool" data-pdf-tool="whiteout" type="button">Whiteout Cover</button>
-      <button class="pdf-tool" data-pdf-tool="highlight" type="button">Highlight Box</button>
+      <button id="btn-toggle-pages" class="pdf-tool" type="button" title="Toggle Page Management Sidebar">&#9776; Pages</button>
+      <span class="ribbon-sep"></span>
+      <button class="pdf-tool active" data-pdf-tool="edit_text" type="button">Edit Text</button>
+      <button class="pdf-tool" data-pdf-tool="select" type="button">Select</button>
+      <button class="pdf-tool" data-pdf-tool="text" type="button">+ Text</button>
+      <button class="pdf-tool" data-pdf-tool="image" type="button">+ Image</button>
+      <button class="pdf-tool" data-pdf-tool="whiteout" type="button">Whiteout</button>
+      <button class="pdf-tool" data-pdf-tool="highlight" type="button">Highlight</button>
+      <span class="ribbon-sep"></span>
+      <button class="pdf-tool" data-pdf-tool="form_text" type="button" title="Insert Fillable Text Field">Form Field</button>
+      <button class="pdf-tool" data-pdf-tool="form_checkbox" type="button" title="Insert Checkbox">&#9745; Check</button>
+      <button class="pdf-tool" data-pdf-tool="form_radio" type="button" title="Insert Radio Button">&#9673; Radio</button>
+      <span class="ribbon-sep"></span>
+      <button class="pdf-tool" data-pdf-tool="draw_pencil" type="button" title="Freehand Pencil">&#9998; Draw</button>
+      <button class="pdf-tool" data-pdf-tool="shape_rect" type="button" title="Rectangle">&#9645; Rect</button>
+      <button class="pdf-tool" data-pdf-tool="shape_ellipse" type="button" title="Ellipse">&#9711; Oval</button>
+      <button class="pdf-tool" data-pdf-tool="shape_line" type="button" title="Line">&#9585; Line</button>
+      <label class="draw-color-chip" title="Draw / Shape Color">
+        <input id="pdf-draw-color" type="color" value="#047857" />
+      </label>
+      <select id="pdf-draw-width" class="draw-width-select" aria-label="Stroke width">
+        <option value="2">2px</option>
+        <option value="3" selected>3px</option>
+        <option value="5">5px</option>
+        <option value="8">8px</option>
+      </select>
       <div class="pdf-pager">
-        <button id="pdf-prev" class="icon-btn sm" type="button">&lsaquo;</button>
+        <button id="pdf-prev" class="icon-btn sm" type="button" aria-label="Previous page">&lsaquo;</button>
         <span id="pdf-page-label">Page 1 / 1</span>
-        <button id="pdf-next" class="icon-btn sm" type="button">&rsaquo;</button>
+        <button id="pdf-next" class="icon-btn sm" type="button" aria-label="Next page">&rsaquo;</button>
       </div>
-      <span id="pdf-hint" class="pdf-hint">Click any tool then tap the PDF page.</span>
+      <span id="pdf-hint" class="pdf-hint">Click or double-click any line to edit with auto background match!</span>
     </div>
+    <input id="pdf-image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden />
 
     <!-- Main Editor Body -->
     <div class="editor-body">
+      <!-- Collapsible Page Management Sidebar (shown in PDF mode) -->
+      <aside id="pdf-page-sidebar" class="pdf-page-sidebar hidden" aria-label="PDF Page Management">
+        <div class="page-sidebar-head">
+          <strong>Pages</strong>
+          <button id="btn-insert-blank-page" class="btn btn-outline btn-xs" type="button" title="Insert blank A4 page after current">+ Blank</button>
+        </div>
+        <div id="pdf-page-thumbs" class="page-sidebar-list"></div>
+      </aside>
+
       <div class="canvas-scroll">
         <!-- Pro Rich Text Paper Sheet -->
         <div id="text-canvas-wrap" class="paper-stage">
@@ -399,28 +431,43 @@
         <div id="pdf-canvas-wrap" class="paper-stage hidden">
           <div id="pdf-page-frame" class="pdf-page-frame">
             <canvas id="pdf-render-canvas"></canvas>
+            <svg id="pdf-draw-layer" class="pdf-draw-layer" xmlns="http://www.w3.org/2000/svg"></svg>
+            <div id="pdf-text-layer" class="pdf-text-layer"></div>
             <div id="pdf-overlay-layer" class="pdf-overlay-layer"></div>
           </div>
         </div>
       </div>
 
-      <!-- Collapsible Find & Replace Side Panel -->
+      <!-- Collapsible Find & Replace Side Panel (Multi-page for PDF) -->
       <aside id="find-panel" class="find-panel hidden">
         <div class="find-panel-head">
           <strong>Find &amp; Replace</strong>
-          <button id="btn-close-find" class="icon-btn sm" type="button">&times;</button>
+          <button id="btn-close-find" class="icon-btn sm" type="button" aria-label="Close Find and Replace">&times;</button>
         </div>
         <div class="stack-sm">
           <label class="field">
-            <span>Find</span>
+            <span>Find across all pages</span>
             <input id="find-input" type="text" placeholder="Search text..." />
           </label>
           <label class="field">
             <span>Replace with</span>
             <input id="replace-input" type="text" placeholder="Replacement..." />
           </label>
-          <button id="btn-replace-all" class="btn btn-primary btn-block" type="button">Replace All</button>
-          <p id="find-status" class="muted-note"></p>
+          <label class="find-case-row">
+            <input id="find-match-case" type="checkbox" />
+            <span>Match case</span>
+          </label>
+          <div class="find-nav-row">
+            <button id="btn-find-scan" class="btn btn-outline btn-sm" type="button">Find All</button>
+            <button id="btn-find-prev" class="icon-btn sm" type="button" title="Previous match">&lsaquo;</button>
+            <button id="btn-find-next" class="icon-btn sm" type="button" title="Next match">&rsaquo;</button>
+          </div>
+          <div class="find-action-row">
+            <button id="btn-replace-one" class="btn btn-outline btn-sm" type="button" style="flex:1">Replace</button>
+            <button id="btn-replace-all" class="btn btn-primary btn-sm" type="button" style="flex:1">Replace All</button>
+          </div>
+          <p id="find-status" class="muted-note tabular"></p>
+          <div id="find-matches-list" class="find-matches-list"></div>
         </div>
       </aside>
     </div>
@@ -603,7 +650,7 @@
           </div>
         </div>
         <div class="rename-inline-row">
-          <input id="result-rename-input" class="search-input" type="text" placeholder="Rename output file..." aria-label="Rename output file" />
+          <input id="result-rename-input" class="search-input" type="text" placeholder="Change output file name..." aria-label="Change output file name" />
           <button id="result-rename-apply" class="btn btn-primary btn-sm" type="button">Rename &amp; Save</button>
         </div>
         <pre id="result-text-preview" class="result-text-box hidden"></pre>
@@ -702,6 +749,9 @@
   <input id="hidden-file-input" type="file" accept=".pdf,.txt,.html,.htm,.md" hidden />
   <div id="toast" class="toast hidden" role="status"></div>
 
+  <script src="/web/pdf_pro.js"></script>
+  <script src="/web/pdf_editor_ui.js"></script>
+  <script src="/web/tool_precision.js"></script>
   <script src="/web/app.js"></script>
   <script src="/web/tools.js"></script>
 </body>

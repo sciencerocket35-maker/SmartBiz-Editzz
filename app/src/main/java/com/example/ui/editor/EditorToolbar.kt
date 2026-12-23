@@ -68,6 +68,11 @@ fun ProFormattingRibbon(
     onSelectPdfTool: (PdfTool) -> Unit,
     hasRealPdf: Boolean = false,
     onSwitchMode: ((EditorMode) -> Unit)? = null,
+    drawColorArgb: Long = 0xFF047857L,
+    drawStrokeWidth: Float = 3f,
+    onDrawColorChange: (Long) -> Unit = {},
+    onDrawStrokeWidthChange: (Float) -> Unit = {},
+    onTogglePagesSidebar: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val activeFontKey = if (editorMode == EditorMode.PDF_CANVAS && selectedAnnotation != null) {
@@ -144,6 +149,23 @@ fun ProFormattingRibbon(
                             RibbonDivider()
                         }
                         if (editorMode == EditorMode.PDF_CANVAS) {
+                            if (onTogglePagesSidebar != null) {
+                                SejdaToolPill(
+                                    label = "Pages",
+                                    icon = Icons.Default.ViewSidebar,
+                                    selected = false,
+                                    onClick = onTogglePagesSidebar,
+                                    tag = "pdf_pages_toggle"
+                                )
+                                RibbonDivider()
+                            }
+                            SejdaToolPill(
+                                label = "Edit Text",
+                                icon = Icons.Default.EditNote,
+                                selected = activePdfTool == PdfTool.EDIT_TEXT,
+                                onClick = { onSelectPdfTool(PdfTool.EDIT_TEXT) },
+                                tag = "pdf_tool_edit_text"
+                            )
                             SejdaToolPill(
                                 label = "Select",
                                 icon = Icons.Default.NearMe,
@@ -152,11 +174,18 @@ fun ProFormattingRibbon(
                                 tag = "pdf_tool_select"
                             )
                             SejdaToolPill(
-                                label = "Text",
+                                label = "Add Text",
                                 icon = Icons.Default.TextFields,
                                 selected = activePdfTool == PdfTool.ADD_TEXT,
                                 onClick = { onSelectPdfTool(PdfTool.ADD_TEXT) },
                                 tag = "pdf_tool_add_text"
+                            )
+                            SejdaToolPill(
+                                label = "Image",
+                                icon = Icons.Default.Image,
+                                selected = activePdfTool == PdfTool.IMAGE,
+                                onClick = { onSelectPdfTool(PdfTool.IMAGE) },
+                                tag = "pdf_tool_image"
                             )
                             SejdaToolPill(
                                 label = "Whiteout",
@@ -172,6 +201,87 @@ fun ProFormattingRibbon(
                                 onClick = { onSelectPdfTool(PdfTool.HIGHLIGHT) },
                                 tag = "pdf_tool_highlight"
                             )
+                            RibbonDivider()
+                            SejdaToolPill(
+                                label = "Form",
+                                icon = Icons.Default.Input,
+                                selected = activePdfTool == PdfTool.FORM_TEXT,
+                                onClick = { onSelectPdfTool(PdfTool.FORM_TEXT) },
+                                tag = "pdf_tool_form_text"
+                            )
+                            SejdaToolPill(
+                                label = "Check",
+                                icon = Icons.Default.CheckBox,
+                                selected = activePdfTool == PdfTool.FORM_CHECKBOX,
+                                onClick = { onSelectPdfTool(PdfTool.FORM_CHECKBOX) },
+                                tag = "pdf_tool_form_checkbox"
+                            )
+                            SejdaToolPill(
+                                label = "Radio",
+                                icon = Icons.Default.RadioButtonChecked,
+                                selected = activePdfTool == PdfTool.FORM_RADIO,
+                                onClick = { onSelectPdfTool(PdfTool.FORM_RADIO) },
+                                tag = "pdf_tool_form_radio"
+                            )
+                            RibbonDivider()
+                            SejdaToolPill(
+                                label = "Draw",
+                                icon = Icons.Default.Gesture,
+                                selected = activePdfTool == PdfTool.DRAW_PENCIL,
+                                onClick = { onSelectPdfTool(PdfTool.DRAW_PENCIL) },
+                                tag = "pdf_tool_draw_pencil"
+                            )
+                            SejdaToolPill(
+                                label = "Rect",
+                                icon = Icons.Default.CropSquare,
+                                selected = activePdfTool == PdfTool.SHAPE_RECT,
+                                onClick = { onSelectPdfTool(PdfTool.SHAPE_RECT) },
+                                tag = "pdf_tool_shape_rect"
+                            )
+                            SejdaToolPill(
+                                label = "Oval",
+                                icon = Icons.Default.RadioButtonUnchecked,
+                                selected = activePdfTool == PdfTool.SHAPE_ELLIPSE,
+                                onClick = { onSelectPdfTool(PdfTool.SHAPE_ELLIPSE) },
+                                tag = "pdf_tool_shape_ellipse"
+                            )
+                            SejdaToolPill(
+                                label = "Line",
+                                icon = Icons.Default.HorizontalRule,
+                                selected = activePdfTool == PdfTool.SHAPE_LINE,
+                                onClick = { onSelectPdfTool(PdfTool.SHAPE_LINE) },
+                                tag = "pdf_tool_shape_line"
+                            )
+                            val isDrawTool = activePdfTool in setOf(
+                                PdfTool.DRAW_PENCIL, PdfTool.SHAPE_RECT, PdfTool.SHAPE_ELLIPSE, PdfTool.SHAPE_LINE
+                            )
+                            if (isDrawTool) {
+                                RibbonDivider()
+                                val palette = listOf(0xFF047857L, 0xFF111827L, 0xFFDC2626L, 0xFF0B63CEL, 0xFFD97706L)
+                                palette.forEach { argb ->
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(colorLongToCompose(argb))
+                                            .border(
+                                                width = if (drawColorArgb == argb) 2.5.dp else 1.dp,
+                                                color = if (drawColorArgb == argb) Color(0xFF0F172A) else Color(0xFFCBD5E1),
+                                                shape = CircleShape
+                                            )
+                                            .clickable { onDrawColorChange(argb) }
+                                    )
+                                }
+                                listOf(2f to "S", 4f to "M", 7f to "L").forEach { (w, lbl) ->
+                                    FilterChip(
+                                        selected = kotlin.math.abs(drawStrokeWidth - w) < 0.8f,
+                                        onClick = { onDrawStrokeWidthChange(w) },
+                                        label = { Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                        modifier = Modifier.heightIn(min = 36.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

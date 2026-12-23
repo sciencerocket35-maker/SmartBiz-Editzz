@@ -402,6 +402,9 @@ object DocumentExportManager {
         sourcePdf: File,
         formatState: DocumentFormatState
     ): ByteArray {
+        runCatching {
+            return PdfBoxTextExtractor.exportSejdaPdfWithPdfBox(context, sourcePdf, formatState)
+        }
         val pfd = ParcelFileDescriptor.open(sourcePdf, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = PdfRenderer(pfd)
         val outDoc = PdfDocument()

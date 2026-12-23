@@ -98,10 +98,19 @@ enum class EditorMode(val label: String) {
 }
 
 enum class PdfTool(val label: String) {
+    EDIT_TEXT("Edit Text"),
     SELECT("Select"),
     ADD_TEXT("Add Text"),
+    IMAGE("Image"),
     WHITEOUT("Whiteout"),
-    HIGHLIGHT("Highlight")
+    HIGHLIGHT("Highlight"),
+    FORM_TEXT("Form Field"),
+    FORM_CHECKBOX("Checkbox"),
+    FORM_RADIO("Radio"),
+    DRAW_PENCIL("Draw"),
+    SHAPE_RECT("Rect"),
+    SHAPE_ELLIPSE("Oval"),
+    SHAPE_LINE("Line")
 }
 
 object EditorPalette {
@@ -207,9 +216,12 @@ data class TextSpanStyle(
 data class PdfTextAnnotation(
     val id: String = UUID.randomUUID().toString(),
     val pageIndex: Int = 0,
+    val pageUid: String = "",
+    val isReplace: Boolean = false,
     val xFraction: Float = 0.12f,
     val yFraction: Float = 0.12f,
     val widthFraction: Float = 0.42f,
+    val heightFraction: Float = 0f,
     val text: String = "Double-tap to edit text",
     val fontKey: String = EditorFont.INTER.key,
     val fontSizePt: Float = 14f,
@@ -223,9 +235,12 @@ data class PdfTextAnnotation(
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("page", pageIndex)
+        put("pUid", pageUid)
+        put("rep", isReplace)
         put("x", xFraction.toDouble())
         put("y", yFraction.toDouble())
         put("w", widthFraction.toDouble())
+        put("h", heightFraction.toDouble())
         put("text", text)
         put("font", fontKey)
         put("fs", fontSizePt.toDouble())
@@ -241,9 +256,12 @@ data class PdfTextAnnotation(
         fun fromJson(obj: JSONObject): PdfTextAnnotation = PdfTextAnnotation(
             id = obj.optString("id", UUID.randomUUID().toString()),
             pageIndex = obj.optInt("page", 0),
-            xFraction = obj.optDouble("x", 0.12).toFloat().coerceIn(0f, 0.92f),
-            yFraction = obj.optDouble("y", 0.12).toFloat().coerceIn(0f, 0.94f),
-            widthFraction = obj.optDouble("w", 0.42).toFloat().coerceIn(0.15f, 0.95f),
+            pageUid = obj.optString("pUid", ""),
+            isReplace = obj.optBoolean("rep", false),
+            xFraction = obj.optDouble("x", 0.12).toFloat().coerceIn(0f, 0.96f),
+            yFraction = obj.optDouble("y", 0.12).toFloat().coerceIn(0f, 0.96f),
+            widthFraction = obj.optDouble("w", 0.42).toFloat().coerceIn(0.03f, 0.98f),
+            heightFraction = obj.optDouble("h", 0.0).toFloat().coerceIn(0f, 0.5f),
             text = obj.optString("text", ""),
             fontKey = obj.optString("font", EditorFont.INTER.key),
             fontSizePt = obj.optDouble("fs", 14.0).toFloat().coerceIn(6f, 72f),
@@ -260,6 +278,7 @@ data class PdfTextAnnotation(
 data class WhiteoutRect(
     val id: String = UUID.randomUUID().toString(),
     val pageIndex: Int = 0,
+    val pageUid: String = "",
     val xFraction: Float = 0.1f,
     val yFraction: Float = 0.2f,
     val widthFraction: Float = 0.35f,
@@ -270,6 +289,7 @@ data class WhiteoutRect(
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("page", pageIndex)
+        put("pUid", pageUid)
         put("x", xFraction.toDouble())
         put("y", yFraction.toDouble())
         put("w", widthFraction.toDouble())
@@ -282,6 +302,7 @@ data class WhiteoutRect(
         fun fromJson(obj: JSONObject): WhiteoutRect = WhiteoutRect(
             id = obj.optString("id", UUID.randomUUID().toString()),
             pageIndex = obj.optInt("page", 0),
+            pageUid = obj.optString("pUid", ""),
             xFraction = obj.optDouble("x", 0.1).toFloat().coerceIn(0f, 0.95f),
             yFraction = obj.optDouble("y", 0.2).toFloat().coerceIn(0f, 0.95f),
             widthFraction = obj.optDouble("w", 0.35).toFloat().coerceIn(0.05f, 0.98f),
@@ -312,7 +333,11 @@ data class DocumentFormatState(
     val footerText: String = "",
     val spans: List<TextSpanStyle> = emptyList(),
     val pdfAnnotations: List<PdfTextAnnotation> = emptyList(),
-    val whiteoutRects: List<WhiteoutRect> = emptyList()
+    val whiteoutRects: List<WhiteoutRect> = emptyList(),
+    val logicalPages: List<PdfLogicalPage> = emptyList(),
+    val imageOverlays: List<PdfImageOverlay> = emptyList(),
+    val formFields: List<PdfFormFieldOverlay> = emptyList(),
+    val shapes: List<PdfShapeOverlay> = emptyList()
 ) {
     fun toJsonString(): String {
         val root = JSONObject().apply {
@@ -336,6 +361,10 @@ data class DocumentFormatState(
             put("spans", JSONArray().apply { spans.forEach { put(it.toJson()) } })
             put("pdfAnnotations", JSONArray().apply { pdfAnnotations.forEach { put(it.toJson()) } })
             put("whiteoutRects", JSONArray().apply { whiteoutRects.forEach { put(it.toJson()) } })
+            put("logicalPages", JSONArray().apply { logicalPages.forEach { put(it.toJson()) } })
+            put("imageOverlays", JSONArray().apply { imageOverlays.forEach { put(it.toJson()) } })
+            put("formFields", JSONArray().apply { formFields.forEach { put(it.toJson()) } })
+            put("shapes", JSONArray().apply { shapes.forEach { put(it.toJson()) } })
         }
         return root.toString()
     }
@@ -357,6 +386,22 @@ data class DocumentFormatState(
                 val rects = (0 until rectArr.length()).mapNotNull { idx ->
                     rectArr.optJSONObject(idx)?.let { WhiteoutRect.fromJson(it) }
                 }
+                val lpArr = obj.optJSONArray("logicalPages") ?: JSONArray()
+                val lps = (0 until lpArr.length()).mapNotNull { idx ->
+                    lpArr.optJSONObject(idx)?.let { PdfLogicalPage.fromJson(it) }
+                }
+                val imgArr = obj.optJSONArray("imageOverlays") ?: JSONArray()
+                val imgs = (0 until imgArr.length()).mapNotNull { idx ->
+                    imgArr.optJSONObject(idx)?.let { PdfImageOverlay.fromJson(it) }
+                }
+                val frmArr = obj.optJSONArray("formFields") ?: JSONArray()
+                val frms = (0 until frmArr.length()).mapNotNull { idx ->
+                    frmArr.optJSONObject(idx)?.let { PdfFormFieldOverlay.fromJson(it) }
+                }
+                val shpArr = obj.optJSONArray("shapes") ?: JSONArray()
+                val shps = (0 until shpArr.length()).mapNotNull { idx ->
+                    shpArr.optJSONObject(idx)?.let { PdfShapeOverlay.fromJson(it) }
+                }
                 DocumentFormatState(
                     fontKey = obj.optString("fontKey", EditorFont.INTER.key),
                     fontSizeSp = obj.optDouble("fontSizeSp", 15.0).toFloat().coerceIn(8f, 72f),
@@ -377,7 +422,11 @@ data class DocumentFormatState(
                     footerText = obj.optString("footerText", ""),
                     spans = spans,
                     pdfAnnotations = anns,
-                    whiteoutRects = rects
+                    whiteoutRects = rects,
+                    logicalPages = lps,
+                    imageOverlays = imgs,
+                    formFields = frms,
+                    shapes = shps
                 )
             } catch (_: Exception) {
                 DocumentFormatState()

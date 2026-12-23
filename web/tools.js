@@ -441,6 +441,115 @@
   let lastResultName = 'SmartBiz_Output.pdf';
   let lastResultExt = 'pdf';
   let lastPreviewText = '';
+  let selectedCompressPreset = 'balanced';
+  let compressPreviewCache = {};
+  let compressBusySet = new Set();
+  let compressJobToken = 0;
+
+  // Precision studio state (Watermark, Crop, Fill & Sign, Rotate)
+  const TP = () => window.SmartBizToolPrecision;
+  let toolThumbUrls = [];
+  let toolThumbToken = 0;
+  let wmText = 'CONFIDENTIAL';
+  let wmOpacity = 0.30;
+  let cropRectsByPage = {};
+  let activeCropPage = 0;
+  let sigScope = 'first';
+  let sigPageSpec = '1';
+  let sigSelectedPages = new Set([0]);
+  let sigW = 28;
+  let sigX = 55;
+  let sigY = 72;
+  let perPageRotations = {};
+
+  function getCropRect(idx) {
+    const cur = cropRectsByPage[idx];
+    return cur ? { ...cur } : TP().createFullCropRect();
+  }
+
+  function resetPrecisionState() {
+    toolThumbUrls = [];
+    toolThumbToken++;
+    wmText = 'CONFIDENTIAL';
+    wmOpacity = 0.30;
+    cropRectsByPage = {};
+    activeCropPage = 0;
+    sigScope = 'first';
+    sigPageSpec = '1';
+    sigSelectedPages = new Set([0]);
+    sigW = 28;
+    sigX = 55;
+    sigY = 72;
+    perPageRotations = {};
+  }
+
+  async function renderToolThumbnails(file, maxCount = 30, maxW = 540) {
+    const token = ++toolThumbToken;
+    toolThumbUrls = [];
+    try {
+      const pdfjs = await ensurePdfJs();
+      const raw = new Uint8Array(await file.arrayBuffer());
+      const doc = await pdfjs.getDocument({ data: raw }).promise;
+      const limit = Math.min(doc.numPages, maxCount);
+      for (let p = 1; p <= limit; p++) {
+        if (token !== toolThumbToken) return;
+        const page = await doc.getPage(p);
+        const vp0 = page.getViewport({ scale: 1 });
+        const scale = Math.min(1.8, maxW / vp0.width);
+        const vp = page.getViewport({ scale });
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(vp.width));
+        cv.height = Math.max(1, Math.round(vp.height));
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        toolThumbUrls[p - 1] = cv.toDataURL('image/jpeg', 0.78);
+        if (p === 1 || p === limit || p % 4 === 0) {
+          if (token === toolThumbToken) renderOptions();
+        }
+      }
+    } catch {
+      // Keep UI usable even if thumbnail rendering fails
+    }
+  }
+
+  function updateWmPreviewLive() {
+    const el = $('wm-live-text');
+    const frame = $('wm-live-frame');
+    if (!el || !frame) return;
+    const text = (wmText || '').trim() || 'CONFIDENTIAL';
+    const w = frame.clientWidth || 260;
+    const h = frame.clientHeight || 360;
+    const diag = Math.hypot(w, h);
+    let px = Math.max(14, Math.min(38, w * 0.092));
+    const estWidth = text.length * px * 0.60;
+    if (estWidth > diag * 0.76 && estWidth > 0) {
+      px = Math.max(10, px * ((diag * 0.76) / estWidth));
+    }
+    el.textContent = text;
+    el.style.opacity = String(wmOpacity);
+    el.style.fontSize = `${px}px`;
+  }
+
+  function updateSigLiveOverlay() {
+    const overlay = $('sig-live-overlay');
+    if (!overlay || !signatureDataUrl) return;
+    overlay.style.width = `${sigW}%`;
+    overlay.style.left = `${Math.max(0, Math.min(sigX, 100 - sigW))}%`;
+    overlay.style.top = `${Math.max(0, Math.min(sigY, 92))}%`;
+  }
+
+  function getActiveSigPreviewPage() {
+    const pages = TP().resolveSignaturePages(sigScope, sigPageSpec, sigSelectedPages, pageCount || 1);
+    return pages[0] || 0;
+  }
+
+  function compressPresetParams(level) {
+    if (level === 'max') return { maxW: 880, quality: 0.42 };
+    if (level === 'light') return { maxW: 1400, quality: 0.88 };
+    return { maxW: 1120, quality: 0.65 };
+  }
 
   function setRunnerStep(step) {
     const order = { upload: 1, edit: 2, download: 3 };
@@ -468,6 +577,11 @@
     signatureDataUrl = null;
     lastResultBlob = null;
     lastPreviewText = '';
+    selectedCompressPreset = 'balanced';
+    compressPreviewCache = {};
+    compressBusySet = new Set();
+    compressJobToken++;
+    resetPrecisionState();
 
     const c = CATS[spec.cat];
     $('runner-icon-circle').style.background = c.bg;
@@ -555,19 +669,100 @@
     }
   }
 
+  function renderCompressPresetCards() {
+    const wrap = $('compress-preset-list');
+    if (!wrap) return;
+    const inBytes = totalInputBytes();
+    const presets = [
+      { key: 'light', label: 'Light (High Q)' },
+      { key: 'balanced', label: 'Balanced (Recommended)' },
+      { key: 'max', label: 'Maximum (Smallest)' }
+    ];
+    wrap.innerHTML = presets.map((p) => {
+      const active = selectedCompressPreset === p.key;
+      const entry = compressPreviewCache[p.key];
+      const busy = compressBusySet.has(p.key);
+      let statusHtml = '<span class="muted-note">Queued</span>';
+      if (entry) {
+        const cmp = compareSizes(inBytes, entry.blob.size);
+        const cls = cmp.isSmaller ? 'smaller' : (cmp.isSame ? '' : 'larger');
+        statusHtml = `<span class="compress-size-chip tabular ${cls}">${formatBytes(entry.blob.size)} · ${esc(cmp.badgeLabel)}</span>`;
+      } else if (busy) {
+        statusHtml = '<span class="compress-measuring">Measuring…</span>';
+      }
+      return `<button type="button" class="compress-preset-card ${active ? 'active' : ''}" data-comp-preset="${p.key}">
+        <strong>${esc(p.label)}</strong>
+        ${statusHtml}
+      </button>`;
+    }).join('');
+    wrap.querySelectorAll('[data-comp-preset]').forEach((b) => {
+      b.addEventListener('click', () => {
+        selectedCompressPreset = b.dataset.compPreset;
+        renderCompressPresetCards();
+        updateEstimateBanner();
+      });
+    });
+  }
+
+  async function measureAllCompressionPresets() {
+    if (activeTool.id !== 'compress' || !uploadedFiles.length) return;
+    const token = ++compressJobToken;
+    compressPreviewCache = {};
+    compressBusySet = new Set();
+    const raw = new Uint8Array(await uploadedFiles[0].arrayBuffer());
+    const order = [selectedCompressPreset, 'light', 'balanced', 'max'].filter((v, i, a) => a.indexOf(v) === i);
+    for (const lvl of order) {
+      if (token !== compressJobToken) return;
+      compressBusySet.add(lvl);
+      renderCompressPresetCards();
+      updateEstimateBanner();
+      try {
+        const p = compressPresetParams(lvl);
+        const imgs = await renderPdfPages(raw, { maxW: p.maxW, quality: p.quality });
+        if (token !== compressJobToken) return;
+        const outBytes = await buildPdfFromJpegs(imgs);
+        if (token !== compressJobToken) return;
+        compressPreviewCache[lvl] = { blob: new Blob([outBytes], { type: 'application/pdf' }), pages: imgs.length };
+      } catch {
+        // Leave uncached so fallback runs on Download
+      } finally {
+        compressBusySet.delete(lvl);
+        if (token === compressJobToken) {
+          renderCompressPresetCards();
+          updateEstimateBanner();
+        }
+      }
+    }
+  }
+
   function updateEstimateBanner() {
     const el = $('est-size-banner');
     if (!el) return;
     const inBytes = totalInputBytes();
     if (!inBytes) { el.classList.add('hidden'); return; }
-    let est = null;
-    if (activeTool.id === 'compress' && $('opt-comp')) {
-      est = estimateCompressedSize(inBytes, $('opt-comp').value);
-    } else if (activeTool.id === 'pdf_to_jpg' && $('opt-jpg-q')) {
-      est = estimateJpgOutputSize(inBytes, Number($('opt-jpg-q').value));
+    if (activeTool.id === 'compress') {
+      const cached = compressPreviewCache[selectedCompressPreset];
+      if (cached) {
+        const cmp = compareSizes(inBytes, cached.blob.size);
+        const isLarger = !cmp.isSmaller && !cmp.isSame;
+        el.textContent = isLarger
+          ? `Original: ${formatBytes(inBytes)}  →  Already compact (${formatBytes(cached.blob.size)}, ${cmp.badgeLabel})`
+          : `Exact: ${formatBytes(inBytes)}  →  ${formatBytes(cached.blob.size)}  (${cmp.badgeLabel})`;
+        el.classList.toggle('is-warn', isLarger);
+      } else if (compressBusySet.has(selectedCompressPreset)) {
+        el.textContent = `Original: ${formatBytes(inBytes)}  →  Computing exact compressed size…`;
+        el.classList.remove('is-warn');
+      } else {
+        el.textContent = `Original: ${formatBytes(inBytes)}  →  Queued for exact size check…`;
+        el.classList.remove('is-warn');
+      }
+      el.classList.remove('hidden');
+      return;
     }
-    if (est) {
+    if (activeTool.id === 'pdf_to_jpg' && $('opt-jpg-q')) {
+      const est = estimateJpgOutputSize(inBytes, Number($('opt-jpg-q').value));
       el.textContent = `Current: ${formatBytes(inBytes)}  →  ${est.label}`;
+      el.classList.remove('is-warn');
       el.classList.remove('hidden');
     }
   }
@@ -582,20 +777,94 @@
     } else if (id === 'split_by_pages') {
       html = `<label class="field"><span>Pages per output PDF</span><input id="opt-chunk" type="number" min="1" max="${Math.max(2, pageCount)}" value="2" /></label>`;
     } else if (id === 'compress') {
-      html = `<label class="field"><span>Compression strength</span><select id="opt-comp" class="ribbon-select"><option value="light">Light (High Quality)</option><option value="balanced" selected>Balanced (Recommended)</option><option value="max">Maximum (Smallest Size)</option></select></label>
+      html = `<span class="field-label-inline">Compression strength (exact measured size)</span>
+      <div id="compress-preset-list" class="compress-preset-list"></div>
       <div id="est-size-banner" class="est-size-banner tabular"></div>`;
     } else if (id === 'rotate') {
-      html = `<label class="field"><span>Rotation angle</span><select id="opt-rot" class="ribbon-select"><option value="90">90° Right</option><option value="180">180° Upside Down</option><option value="270">270° Left</option></select></label>`;
+      const total = Math.max(0, pageCount);
+      html = `<p class="muted-note">Rotate all pages together or rotate each page independently with zero reordering.</p>
+      <div class="rot-batch-row">
+        <button type="button" class="crop-pill-btn" data-rot-all="-90">↺ All 90° Left</button>
+        <button type="button" class="crop-pill-btn" data-rot-all="90">↻ All 90° Right</button>
+        <button type="button" class="crop-pill-btn" data-rot-all="180">⟳ All 180°</button>
+        <button type="button" class="crop-pill-btn" id="btn-rot-reset-all">Reset All</button>
+      </div>
+      <div class="rot-grid">
+        ${Array.from({ length: total }, (_, idx) => {
+          const deg = TP().normalizeAngle(perPageRotations[idx] || 0);
+          const thumb = toolThumbUrls[idx] || '';
+          return `<div class="rot-card ${deg !== 0 ? 'rotated' : ''}">
+            <div class="rot-thumb-wrap">
+              ${thumb ? `<img src="${thumb}" alt="Page ${idx + 1}" style="transform: rotate(${deg}deg)" />` : `<span class="muted-note">Loading P${idx + 1}…</span>`}
+            </div>
+            <div class="rot-card-meta">
+              <span>Page ${idx + 1}</span>
+              <span class="rot-angle-badge tabular ${deg !== 0 ? 'nonzero' : ''}">${deg}°</span>
+            </div>
+            <div class="rot-card-btns">
+              <button type="button" class="crop-pill-btn" data-rot-p="${idx}" data-rot-d="-90" aria-label="Rotate page ${idx + 1} left">↺ 90°</button>
+              <button type="button" class="crop-pill-btn" data-rot-p="${idx}" data-rot-d="90" aria-label="Rotate page ${idx + 1} right">↻ 90°</button>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>`;
     } else if (id === 'flip') {
       html = `<div class="opt-row"><label><input id="opt-fliph" type="checkbox" checked /> Mirror Horizontally</label><label><input id="opt-flipv" type="checkbox" /> Mirror Vertically</label></div>`;
     } else if (id === 'crop_margins') {
-      html = `<label class="field"><span>Trim margin from each edge: <b id="opt-crop-val">8%</b></span><input id="opt-crop" type="range" min="1" max="28" value="8" /></label>`;
+      const total = Math.max(1, pageCount);
+      if (activeCropPage >= total) activeCropPage = total - 1;
+      const rect = getCropRect(activeCropPage);
+      const lPct = rect.left * 100, tPct = rect.top * 100;
+      const wPct = (rect.right - rect.left) * 100, hPct = (rect.bottom - rect.top) * 100;
+      const thumb = toolThumbUrls[activeCropPage] || '';
+      const customCount = Array.from({ length: total }, (_, i) => TP().isCustomCrop(cropRectsByPage[i])).filter(Boolean).length;
+      html = `<p class="muted-note">Drag the 4 green corners to crop Page ${activeCropPage + 1} like a mobile scanner. Custom cropped: ${customCount}/${total} page(s).</p>
+      <div class="crop-stage-wrap">
+        <div class="crop-page-nav">
+          <button type="button" class="crop-pill-btn" id="btn-crop-prev" ${activeCropPage <= 0 ? 'disabled' : ''}>← Prev</button>
+          <div class="crop-page-pills">
+            ${Array.from({ length: total }, (_, i) => {
+              const has = TP().isCustomCrop(cropRectsByPage[i]);
+              return `<button type="button" class="crop-pill-btn ${i === activeCropPage ? 'active' : ''}" data-crop-page="${i}">P${i + 1}${has ? '<span class="crop-dot" title="Custom cropped"></span>' : ''}</button>`;
+            }).join('')}
+          </div>
+          <button type="button" class="crop-pill-btn" id="btn-crop-next" ${activeCropPage >= total - 1 ? 'disabled' : ''}>Next →</button>
+        </div>
+        ${thumb ? `<div class="crop-viewport" id="crop-viewport">
+          <img src="${thumb}" alt="Page ${activeCropPage + 1} crop preview" draggable="false" />
+          <div class="crop-shade-clip">
+            <div class="crop-shade-hole" id="crop-shade-hole" style="left:${lPct}%;top:${tPct}%;width:${wPct}%;height:${hPct}%"></div>
+          </div>
+          <div class="crop-box" id="crop-box" style="left:${lPct}%;top:${tPct}%;width:${wPct}%;height:${hPct}%">
+            <div class="crop-grid-lines"></div>
+            <div class="crop-handle nw" data-crop-h="nw" role="slider" aria-label="Top left crop corner"></div>
+            <div class="crop-handle ne" data-crop-h="ne" role="slider" aria-label="Top right crop corner"></div>
+            <div class="crop-handle sw" data-crop-h="sw" role="slider" aria-label="Bottom left crop corner"></div>
+            <div class="crop-handle se" data-crop-h="se" role="slider" aria-label="Bottom right crop corner"></div>
+          </div>
+        </div>` : `<p class="muted-note" style="padding:28px 0">Rendering page preview…</p>`}
+        <div class="crop-actions-row">
+          <button type="button" class="btn btn-emerald btn-sm" id="btn-crop-all">Crop All ${total} Pages with Same Box</button>
+          <button type="button" class="crop-pill-btn" id="btn-crop-reset-page">Reset Page</button>
+          <button type="button" class="crop-pill-btn" id="btn-crop-reset-all">Reset All</button>
+        </div>
+        <span id="crop-dims-readout" class="muted-note tabular">Crop area: ${Math.round(wPct)}% × ${Math.round(hPct)}%</span>
+      </div>`;
     } else if (['resize', 'jpg_to_pdf', 'html_to_pdf'].includes(id)) {
       html = `<label class="field"><span>Target Page Size</span><select id="opt-psize" class="ribbon-select"><option value="a4">A4</option><option value="letter">Letter</option><option value="legal">Legal</option></select></label>`;
     } else if (id === 'n_up') {
       html = `<label class="field"><span>Pages per sheet</span><select id="opt-nup" class="ribbon-select"><option value="2">2-up (Landscape)</option><option value="4">4-up (Portrait)</option></select></label>`;
     } else if (id === 'watermark') {
-      html = `<label class="field"><span>Watermark Text</span><input id="opt-wm" type="text" value="CONFIDENTIAL" /></label><label class="field"><span>Opacity</span><input id="opt-wm-op" type="range" min="0.1" max="0.8" step="0.05" value="0.3" /></label>`;
+      const thumb = toolThumbUrls[0] || '';
+      html = `<label class="field"><span>Watermark Text</span><input id="opt-wm" type="text" value="${esc(wmText)}" placeholder="CONFIDENTIAL" /></label>
+      <label class="field"><span>Opacity: <b id="opt-wm-op-val">${Math.round(wmOpacity * 100)}%</b></span><input id="opt-wm-op" type="range" min="0.1" max="0.8" step="0.05" value="${wmOpacity}" /></label>
+      <div class="wm-preview-stage">
+        <span class="muted-note">Live Centered Preview (35° exact diagonal center)</span>
+        <div class="wm-preview-frame" id="wm-live-frame">
+          ${thumb ? `<img src="${thumb}" alt="Watermark page preview" />` : `<div style="width:240px;height:320px;background:#fff"></div>`}
+          <div id="wm-live-text" class="wm-overlay-text">${esc(wmText || 'CONFIDENTIAL')}</div>
+        </div>
+      </div>`;
     } else if (id === 'redact') {
       html = `<p class="muted-note">Target page is permanently flattened into a static image so underlying text cannot be copied.</p>
       <label class="field"><span>Page (1 to ${pageCount})</span><input id="opt-red-p" type="number" min="1" max="${Math.max(1, pageCount)}" value="1" /></label>
@@ -619,16 +888,42 @@
       html = `<label class="field"><span>JPG Quality: <b id="opt-jpg-q-val">86%</b></span><input id="opt-jpg-q" type="range" min="40" max="95" value="86" /></label>
       <div id="est-size-banner" class="est-size-banner tabular"></div>`;
     } else if (id === 'fill_sign') {
+      const total = Math.max(1, pageCount);
+      const targets = TP().resolveSignaturePages(sigScope, sigPageSpec, sigSelectedPages, total);
+      const previewIdx = getActiveSigPreviewPage();
+      const thumb = toolThumbUrls[previewIdx] || '';
+      const targetSummary = sigScope === 'all'
+        ? `All ${total} pages`
+        : sigScope === 'first'
+          ? '1st Page Only'
+          : `Pages: ${targets.map((i) => i + 1).join(', ')}`;
       html = `<button id="btn-open-sig" class="btn btn-all-tools btn-block" type="button">✍ ${signatureDataUrl ? 'Replace Signature' : 'Create Signature (Draw or Type)'}</button>
-      ${signatureDataUrl ? `<div style="text-align:center;border:1px solid var(--border);border-radius:10px;padding:8px;background:#fff"><img src="${signatureDataUrl}" alt="Signature" style="max-height:60px"/></div>` : ''}
-      <div class="opt-row">
-        <label class="field" style="flex:1"><span>Page (1–${pageCount})</span><input id="opt-sig-p" type="number" min="1" max="${Math.max(1, pageCount)}" value="1" /></label>
-        <label class="field" style="flex:1"><span>Width %</span><input id="opt-sig-w" type="range" min="14" max="50" value="28" /></label>
+      <div class="stack-sm">
+        <span class="field-label-inline">Where should this signature appear?</span>
+        <div class="sig-scope-row">
+          <button type="button" class="scope-chip ${sigScope === 'first' ? 'active' : ''}" data-sig-scope="first">1st Page Only</button>
+          <button type="button" class="scope-chip ${sigScope === 'specific' ? 'active' : ''}" data-sig-scope="specific">Specific Pages</button>
+          <button type="button" class="scope-chip ${sigScope === 'all' ? 'active' : ''}" data-sig-scope="all">All Pages (${total})</button>
+        </div>
+        ${sigScope === 'specific' ? `
+          <label class="field"><span>Page numbers or range (e.g. 1, 3-5)</span><input id="opt-sig-spec" type="text" value="${esc(sigPageSpec)}" placeholder="1, 3-5" /></label>
+          <div class="sig-page-pills">
+            ${Array.from({ length: total }, (_, i) => `<button type="button" class="sig-page-chip ${targets.includes(i) ? 'active' : ''}" data-sig-chip="${i}">P${i + 1}</button>`).join('')}
+          </div>` : ''}
+        <span class="muted-note">Signature will be stamped on: <strong>${esc(targetSummary)}</strong></span>
       </div>
+      ${signatureDataUrl ? `<div class="sig-live-stage">
+        <span class="muted-note">Live placement preview (Page ${previewIdx + 1})</span>
+        <div class="sig-live-frame">
+          ${thumb ? `<img class="page-bg" src="${thumb}" alt="Page ${previewIdx + 1} preview" />` : `<div style="width:240px;height:320px;background:#fff"></div>`}
+          <img id="sig-live-overlay" class="sig-live-overlay" src="${signatureDataUrl}" alt="Signature placement" />
+        </div>
+      </div>` : ''}
       <div class="opt-row">
-        <label class="field" style="flex:1"><span>Left %</span><input id="opt-sig-x" type="range" min="2" max="78" value="55" /></label>
-        <label class="field" style="flex:1"><span>Top %</span><input id="opt-sig-y" type="range" min="5" max="88" value="72" /></label>
-      </div>`;
+        <label class="field" style="flex:1"><span>Width: <b id="opt-sig-w-val">${sigW}%</b></span><input id="opt-sig-w" type="range" min="14" max="50" value="${sigW}" /></label>
+        <label class="field" style="flex:1"><span>Left: <b id="opt-sig-x-val">${sigX}%</b></span><input id="opt-sig-x" type="range" min="2" max="78" value="${sigX}" /></label>
+      </div>
+      <label class="field"><span>Top: <b id="opt-sig-y-val">${sigY}%</b></span><input id="opt-sig-y" type="range" min="5" max="88" value="${sigY}" /></label>`;
     } else if (id === 'organize') {
       html = `<p class="muted-note">Reorder or remove pages before downloading:</p><div class="page-grid" id="opt-org-grid"></div>`;
     } else if (id === 'delete_pages') {
@@ -639,15 +934,162 @@
 
     body.innerHTML = html;
 
-    if ($('opt-comp')) $('opt-comp').addEventListener('change', updateEstimateBanner);
+    if ($('compress-preset-list')) renderCompressPresetCards();
     if ($('opt-jpg-q')) $('opt-jpg-q').addEventListener('input', (e) => {
       $('opt-jpg-q-val').textContent = `${e.target.value}%`;
       updateEstimateBanner();
     });
     updateEstimateBanner();
 
-    if ($('opt-crop')) $('opt-crop').addEventListener('input', (e) => { $('opt-crop-val').textContent = `${e.target.value}%`; });
+    // Watermark live bindings
+    if ($('opt-wm')) {
+      updateWmPreviewLive();
+      $('opt-wm').addEventListener('input', (e) => { wmText = e.target.value; updateWmPreviewLive(); });
+    }
+    if ($('opt-wm-op')) {
+      $('opt-wm-op').addEventListener('input', (e) => {
+        wmOpacity = parseFloat(e.target.value) || 0.3;
+        if ($('opt-wm-op-val')) $('opt-wm-op-val').textContent = `${Math.round(wmOpacity * 100)}%`;
+        updateWmPreviewLive();
+      });
+    }
+
+    // Visual Rotate bindings
+    body.querySelectorAll('[data-rot-all]').forEach((b) => b.addEventListener('click', () => {
+      perPageRotations = TP().rotateAllPagesMap(perPageRotations, pageCount, Number(b.dataset.rotAll));
+      renderOptions();
+    }));
+    if ($('btn-rot-reset-all')) $('btn-rot-reset-all').addEventListener('click', () => {
+      perPageRotations = {};
+      renderOptions();
+    });
+    body.querySelectorAll('[data-rot-p]').forEach((b) => b.addEventListener('click', () => {
+      perPageRotations = TP().rotateSinglePageMap(perPageRotations, Number(b.dataset.rotP), Number(b.dataset.rotD));
+      renderOptions();
+    }));
+
+    // Visual Crop & Margins bindings (draggable 4 corners + box move + Crop All)
+    body.querySelectorAll('[data-crop-page]').forEach((b) => b.addEventListener('click', () => {
+      activeCropPage = Number(b.dataset.cropPage);
+      renderOptions();
+    }));
+    if ($('btn-crop-prev')) $('btn-crop-prev').addEventListener('click', () => { if (activeCropPage > 0) { activeCropPage--; renderOptions(); } });
+    if ($('btn-crop-next')) $('btn-crop-next').addEventListener('click', () => { if (activeCropPage < pageCount - 1) { activeCropPage++; renderOptions(); } });
+    if ($('btn-crop-all')) $('btn-crop-all').addEventListener('click', () => {
+      const cur = getCropRect(activeCropPage);
+      cropRectsByPage = TP().cloneCropToAllPages(cur, pageCount);
+      bridge().toast(`Applied Page ${activeCropPage + 1} crop box to all ${pageCount} pages`);
+      renderOptions();
+    });
+    if ($('btn-crop-reset-page')) $('btn-crop-reset-page').addEventListener('click', () => {
+      delete cropRectsByPage[activeCropPage];
+      renderOptions();
+    });
+    if ($('btn-crop-reset-all')) $('btn-crop-reset-all').addEventListener('click', () => {
+      cropRectsByPage = {};
+      renderOptions();
+    });
+
+    const cropVp = $('crop-viewport');
+    const cropBox = $('crop-box');
+    const shadeHole = $('crop-shade-hole');
+    if (cropVp && cropBox) {
+      let dragState = null;
+      const paintCropDom = (r) => {
+        const l = r.left * 100, t = r.top * 100;
+        const w = (r.right - r.left) * 100, h = (r.bottom - r.top) * 100;
+        cropBox.style.left = `${l}%`; cropBox.style.top = `${t}%`;
+        cropBox.style.width = `${w}%`; cropBox.style.height = `${h}%`;
+        if (shadeHole) {
+          shadeHole.style.left = `${l}%`; shadeHole.style.top = `${t}%`;
+          shadeHole.style.width = `${w}%`; shadeHole.style.height = `${h}%`;
+        }
+        if ($('crop-dims-readout')) $('crop-dims-readout').textContent = `Crop area: ${Math.round(w)}% × ${Math.round(h)}%`;
+      };
+      const startDrag = (mode, e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const vr = cropVp.getBoundingClientRect();
+        dragState = { mode, startX: e.clientX, startY: e.clientY, startRect: getCropRect(activeCropPage), vr };
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      };
+      cropBox.querySelectorAll('[data-crop-h]').forEach((h) => {
+        h.addEventListener('pointerdown', (e) => startDrag(h.dataset.cropH, e));
+      });
+      cropBox.addEventListener('pointerdown', (e) => {
+        if (e.target.dataset && e.target.dataset.cropH) return;
+        startDrag('move', e);
+      });
+      cropVp.addEventListener('pointermove', (e) => {
+        if (!dragState) return;
+        const dx = (e.clientX - dragState.startX) / Math.max(1, dragState.vr.width);
+        const dy = (e.clientY - dragState.startY) / Math.max(1, dragState.vr.height);
+        const s = dragState.startRect;
+        let next = { ...s };
+        if (dragState.mode === 'move') {
+          const spanX = s.right - s.left, spanY = s.bottom - s.top;
+          const nl = Math.max(0, Math.min(1 - spanX, s.left + dx));
+          const nt = Math.max(0, Math.min(1 - spanY, s.top + dy));
+          next = { left: nl, top: nt, right: nl + spanX, bottom: nt + spanY };
+        } else {
+          if (dragState.mode.includes('w')) next.left = s.left + dx;
+          if (dragState.mode.includes('e')) next.right = s.right + dx;
+          if (dragState.mode.includes('n')) next.top = s.top + dy;
+          if (dragState.mode.includes('s')) next.bottom = s.bottom + dy;
+        }
+        next = TP().clampCropRect(next);
+        cropRectsByPage[activeCropPage] = next;
+        paintCropDom(next);
+      });
+      const endDrag = () => {
+        if (!dragState) return;
+        dragState = null;
+        renderOptions();
+      };
+      cropVp.addEventListener('pointerup', endDrag);
+      cropVp.addEventListener('pointercancel', endDrag);
+    }
+
+    // Fill & Sign bindings
     if ($('btn-open-sig')) $('btn-open-sig').addEventListener('click', openSignatureModal);
+    body.querySelectorAll('[data-sig-scope]').forEach((b) => b.addEventListener('click', () => {
+      sigScope = b.dataset.sigScope;
+      renderOptions();
+    }));
+    if ($('opt-sig-spec')) $('opt-sig-spec').addEventListener('input', (e) => {
+      sigPageSpec = e.target.value;
+      const parsed = TP().parseTargetPages(sigPageSpec, pageCount);
+      sigSelectedPages = new Set(parsed);
+      body.querySelectorAll('[data-sig-chip]').forEach((ch) => {
+        ch.classList.toggle('active', sigSelectedPages.has(Number(ch.dataset.sigChip)));
+      });
+    });
+    body.querySelectorAll('[data-sig-chip]').forEach((b) => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.sigChip);
+      const cur = new Set(TP().resolveSignaturePages('specific', sigPageSpec, sigSelectedPages, pageCount));
+      if (cur.has(idx) && cur.size > 1) cur.delete(idx);
+      else cur.add(idx);
+      sigSelectedPages = cur;
+      sigPageSpec = Array.from(cur).sort((a, b2) => a - b2).map((p) => p + 1).join(', ');
+      renderOptions();
+    }));
+    updateSigLiveOverlay();
+    if ($('opt-sig-w')) $('opt-sig-w').addEventListener('input', (e) => {
+      sigW = Number(e.target.value);
+      if ($('opt-sig-w-val')) $('opt-sig-w-val').textContent = `${sigW}%`;
+      updateSigLiveOverlay();
+    });
+    if ($('opt-sig-x')) $('opt-sig-x').addEventListener('input', (e) => {
+      sigX = Number(e.target.value);
+      if ($('opt-sig-x-val')) $('opt-sig-x-val').textContent = `${sigX}%`;
+      updateSigLiveOverlay();
+    });
+    if ($('opt-sig-y')) $('opt-sig-y').addEventListener('input', (e) => {
+      sigY = Number(e.target.value);
+      if ($('opt-sig-y-val')) $('opt-sig-y-val').textContent = `${sigY}%`;
+      updateSigLiveOverlay();
+    });
+
     if ($('opt-org-grid')) {
       const g = $('opt-org-grid');
       g.innerHTML = pageOrder.map((p, idx) => `<div class="page-pill">P${p + 1}<button class="icon-btn sm" data-ol="${idx}" type="button" ${idx === 0 ? 'disabled' : ''}>←</button><button class="icon-btn sm" data-or="${idx}" type="button" ${idx === pageOrder.length - 1 ? 'disabled' : ''}>→</button><button class="icon-btn sm" data-ox="${idx}" type="button" style="color:var(--danger)">×</button></div>`).join('');
@@ -748,7 +1190,7 @@
   });
 
   // Render PDF pages to JPEG via pdf.js for raster tools
-  async function renderPdfPages(fileBytes, { maxW = 1280, quality = 0.85, grayscale = false, cropPct = 0, flipH = false, flipV = false, splitHalf = false, redactBox = null } = {}) {
+  async function renderPdfPages(fileBytes, { maxW = 1280, quality = 0.85, grayscale = false, cropPct = 0, cropRects = null, flipH = false, flipV = false, splitHalf = false, redactBox = null } = {}) {
     const pdfjs = await ensurePdfJs();
     const doc = await pdfjs.getDocument({ data: fileBytes.slice(0) }).promise;
     const out = [];
@@ -775,11 +1217,23 @@
         ctx.fillRect(rx, ry, rw, rh);
       }
 
-      const emitCanvas = (src) => {
+      const emitCanvas = (src, pageIdx) => {
         const w = src.width, h = src.height;
-        const dx = cropPct > 0 ? Math.round(w * (cropPct / 100)) : 0;
-        const dy = cropPct > 0 ? Math.round(h * (cropPct / 100)) : 0;
-        const cw = Math.max(40, w - dx * 2), ch = Math.max(40, h - dy * 2);
+        const rect = cropRects && cropRects[pageIdx] ? TP().clampCropRect(cropRects[pageIdx]) : null;
+        let dx = 0, dy = 0, cw = w, ch = h;
+        if (rect && TP().isCustomCrop(rect)) {
+          dx = Math.round(w * rect.left);
+          dy = Math.round(h * rect.top);
+          cw = Math.max(40, Math.round(w * (rect.right - rect.left)));
+          ch = Math.max(40, Math.round(h * (rect.bottom - rect.top)));
+          if (dx + cw > w) cw = Math.max(40, w - dx);
+          if (dy + ch > h) ch = Math.max(40, h - dy);
+        } else if (cropPct > 0) {
+          dx = Math.round(w * (cropPct / 100));
+          dy = Math.round(h * (cropPct / 100));
+          cw = Math.max(40, w - dx * 2);
+          ch = Math.max(40, h - dy * 2);
+        }
         const dest = document.createElement('canvas');
         dest.width = cw; dest.height = ch;
         const dc = dest.getContext('2d');
@@ -799,10 +1253,10 @@
         left.getContext('2d').drawImage(cv, 0, 0, hw, cv.height, 0, 0, hw, cv.height);
         const right = document.createElement('canvas'); right.width = cv.width - hw; right.height = cv.height;
         right.getContext('2d').drawImage(cv, hw, 0, cv.width - hw, cv.height, 0, 0, cv.width - hw, cv.height);
-        emitCanvas(left);
-        emitCanvas(right);
+        emitCanvas(left, p - 1);
+        emitCanvas(right, p - 1);
       } else {
-        emitCanvas(cv);
+        emitCanvas(cv, p - 1);
       }
     }
     return out;
@@ -944,20 +1398,37 @@
         }
       } else if (id === 'rotate') {
         const { PDFDocument, degrees } = await ensurePdfLib();
-        const deg = parseInt($('opt-rot').value, 10) || 90;
         const doc = await PDFDocument.load(await uploadedFiles[0].arrayBuffer(), { ignoreEncryption: true });
-        doc.getPages().forEach((p) => p.setRotation(degrees(normalizeRotation(p.getRotation().angle, deg))));
+        doc.getPages().forEach((p, idx) => {
+          const delta = TP().normalizeAngle(perPageRotations[idx] || 0);
+          if (delta !== 0) p.setRotation(degrees(normalizeRotation(p.getRotation().angle, delta)));
+        });
         blob = new Blob([await doc.save()], { type: 'application/pdf' });
       } else if (id === 'watermark') {
         const { PDFDocument, StandardFonts, rgb, degrees } = await ensurePdfLib();
         const doc = await PDFDocument.load(await uploadedFiles[0].arrayBuffer(), { ignoreEncryption: true });
         const font = await doc.embedFont(StandardFonts.HelveticaBold);
-        const txt = safeWinAnsi($('opt-wm').value) || 'CONFIDENTIAL';
-        const op = parseFloat($('opt-wm-op').value) || 0.3;
+        const txt = safeWinAnsi(wmText) || 'CONFIDENTIAL';
+        const op = Number(wmOpacity) || 0.3;
         doc.getPages().forEach((p) => {
           const { width, height } = p.getSize();
-          const sz = Math.max(24, Math.min(64, width * 0.08));
-          p.drawText(txt, { x: width * 0.16, y: height * 0.42, size: sz, font, color: rgb(0.38, 0.45, 0.54), opacity: op, rotate: degrees(35) });
+          const wm = TP().computeCenteredWatermark({
+            pageWidth: width,
+            pageHeight: height,
+            text: txt,
+            angleDeg: 35,
+            measureTextWidth: (t, s) => font.widthOfTextAtSize(t, s),
+            measureTextHeight: (s) => font.heightAtSize(s, { descender: false })
+          });
+          p.drawText(txt, {
+            x: wm.x,
+            y: wm.y,
+            size: wm.size,
+            font,
+            color: rgb(0.38, 0.45, 0.54),
+            opacity: op,
+            rotate: degrees(wm.angleDeg)
+          });
         });
         blob = new Blob([await doc.save()], { type: 'application/pdf' });
       } else if (id === 'header_footer' || id === 'page_numbers' || id === 'bates_numbering') {
@@ -1006,14 +1477,17 @@
         const { PDFDocument } = await ensurePdfLib();
         const doc = await PDFDocument.load(await uploadedFiles[0].arrayBuffer(), { ignoreEncryption: true });
         const png = await doc.embedPng(dataUrlToBytes(signatureDataUrl));
-        const pi = Math.max(0, Math.min(doc.getPageCount() - 1, (parseInt($('opt-sig-p').value, 10) || 1) - 1));
-        const p = doc.getPages()[pi];
-        const { width, height } = p.getSize();
-        const w = (Number($('opt-sig-w').value) / 100) * width;
-        const h = w * (png.height / png.width);
-        const x = (Number($('opt-sig-x').value) / 100) * width;
-        const top = (Number($('opt-sig-y').value) / 100) * height;
-        p.drawImage(png, { x: Math.max(0, Math.min(x, width - w)), y: Math.max(0, height - top - h), width: w, height: h });
+        const targetPages = TP().resolveSignaturePages(sigScope, sigPageSpec, sigSelectedPages, doc.getPageCount());
+        targetPages.forEach((pi) => {
+          const p = doc.getPages()[pi];
+          if (!p) return;
+          const { width, height } = p.getSize();
+          const w = (Number(sigW) / 100) * width;
+          const h = w * (png.height / png.width);
+          const x = (Number(sigX) / 100) * width;
+          const top = (Number(sigY) / 100) * height;
+          p.drawImage(png, { x: Math.max(0, Math.min(x, width - w)), y: Math.max(0, height - top - h), width: w, height: h });
+        });
         blob = new Blob([await doc.save()], { type: 'application/pdf' });
       } else if (id === 'rename_metadata') {
         const { PDFDocument } = await ensurePdfLib();
@@ -1057,20 +1531,28 @@
         outPages = outDoc.getPageCount();
         blob = new Blob([await outDoc.save()], { type: 'application/pdf' });
       } else if (['compress', 'grayscale', 'flatten', 'remove_annotations', 'flip', 'crop_margins', 'split_in_half'].includes(id)) {
-        const raw = new Uint8Array(await uploadedFiles[0].arrayBuffer());
-        const comp = id === 'compress' ? $('opt-comp').value : 'high';
-        const opts = {
-          maxW: comp === 'max' ? 880 : comp === 'balanced' ? 1120 : 1400,
-          quality: comp === 'max' ? 0.42 : comp === 'balanced' ? 0.65 : 0.88,
-          grayscale: id === 'grayscale',
-          cropPct: id === 'crop_margins' ? Number($('opt-crop').value) : 0,
-          flipH: id === 'flip' ? $('opt-fliph').checked : false,
-          flipV: id === 'flip' ? $('opt-flipv').checked : false,
-          splitHalf: id === 'split_in_half'
-        };
-        const imgs = await renderPdfPages(raw, opts);
-        outPages = imgs.length;
-        blob = new Blob([await buildPdfFromJpegs(imgs)], { type: 'application/pdf' });
+        if (id === 'compress' && compressPreviewCache[selectedCompressPreset]) {
+          const cached = compressPreviewCache[selectedCompressPreset];
+          outPages = cached.pages;
+          blob = cached.blob;
+        } else {
+          const raw = new Uint8Array(await uploadedFiles[0].arrayBuffer());
+          const comp = id === 'compress' ? selectedCompressPreset : 'light';
+          const p = compressPresetParams(comp);
+          const opts = {
+            maxW: p.maxW,
+            quality: p.quality,
+            grayscale: id === 'grayscale',
+            cropPct: 0,
+            cropRects: id === 'crop_margins' ? cropRectsByPage : null,
+            flipH: id === 'flip' ? $('opt-fliph').checked : false,
+            flipV: id === 'flip' ? $('opt-flipv').checked : false,
+            splitHalf: id === 'split_in_half'
+          };
+          const imgs = await renderPdfPages(raw, opts);
+          outPages = imgs.length;
+          blob = new Blob([await buildPdfFromJpegs(imgs)], { type: 'application/pdf' });
+        }
       } else if (id === 'pdf_to_jpg') {
         const raw = new Uint8Array(await uploadedFiles[0].arrayBuffer());
         const q = (Number($('opt-jpg-q').value) || 86) / 100;
@@ -1215,6 +1697,12 @@
       }
       renderFileList();
       syncRunnerVisibility();
+      if (activeTool.id === 'compress') measureAllCompressionPresets();
+      if (uploadedFiles.length && ['rotate', 'crop_margins', 'fill_sign', 'watermark'].includes(activeTool.id)) {
+        const thumbMaxW = activeTool.id === 'rotate' ? 280 : 680;
+        const thumbLimit = activeTool.id === 'watermark' ? 1 : 30;
+        renderToolThumbnails(uploadedFiles[0], thumbLimit, thumbMaxW);
+      }
     } catch (err) {
       $('runner-error').textContent = `Could not read file: ${err?.message || 'Invalid PDF'}`;
       $('runner-error').classList.remove('hidden');

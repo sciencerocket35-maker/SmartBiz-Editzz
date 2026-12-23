@@ -119,4 +119,14 @@ class SmartBizPrecisionTest {
         assertEquals(listOf(0, 1, 2, 3, 4), OfflinePdfEngine.parsePageRanges("0-99", 5))
         assertEquals(listOf(0, 1, 2, 3), OfflinePdfEngine.parsePageRanges("abc, 99", 4))
     }
+
+    @Test
+    fun compressionPresetParamsOrdersQualityAndWidthProperly() {
+        val (lightQ, lightW) = OfflinePdfEngine.compressionPresetParams(0)
+        val (balQ, balW) = OfflinePdfEngine.compressionPresetParams(1)
+        val (maxQ, maxW) = OfflinePdfEngine.compressionPresetParams(2)
+        assertTrue("Expected max quality < balanced < light", maxQ < balQ && balQ < lightQ)
+        assertTrue("Expected max width < balanced < light", maxW < balW && balW < lightW)
+        assertEquals(balQ to balW, OfflinePdfEngine.compressionPresetParams(99))
+    }
 }

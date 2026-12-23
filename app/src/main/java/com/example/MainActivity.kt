@@ -30,10 +30,12 @@ import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.SmartBizTheme
 import com.example.ui.viewmodel.Screen
 import com.example.ui.viewmodel.SmartBizViewModel
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PDFBoxResourceLoader.init(applicationContext)
         enableEdgeToEdge()
         setContent {
             SmartBizTheme {
