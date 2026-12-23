@@ -409,8 +409,8 @@ fun PdfCanvasEditor(
                                                 RoundedCornerShape(3.dp)
                                             )
                                             .border(
-                                                width = if (isSelected) 1.5.dp else 0.75.dp,
-                                                color = if (isSelected) Color(0xFF0B63CE) else Color(0xFF0B63CE).copy(alpha = 0.25f),
+                                                width = if (isSelected) 2.dp else 1.dp,
+                                                color = if (isSelected) Color(0xFF047857) else Color(0xFF047857).copy(alpha = 0.35f),
                                                 shape = RoundedCornerShape(3.dp)
                                             )
                                             .padding(horizontal = 4.dp, vertical = 2.dp)
@@ -430,29 +430,40 @@ fun PdfCanvasEditor(
                                     }
 
                                     if (isSelected) {
-                                        Row(
-                                            modifier = Modifier
-                                                .padding(top = 4.dp)
-                                                .background(Color(0xFF0F172A), RoundedCornerShape(8.dp))
-                                                .padding(horizontal = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Surface(
+                                            modifier = Modifier.padding(top = 6.dp),
+                                            color = Color.White,
+                                            shape = RoundedCornerShape(10.dp),
+                                            shadowElevation = 6.dp,
+                                            border = BorderStroke(1.2.dp, Color(0xFFCBD5E1))
                                         ) {
-                                            TextButton(
-                                                onClick = { onEditAnnotation(ann) },
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                                colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Icons.Default.Edit, contentDescription = "Edit text", modifier = Modifier.size(14.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("Edit", fontSize = 11.sp)
-                                            }
-                                            IconButton(onClick = { onDeleteAnnotation(ann.id) }) {
-                                                Icon(
-                                                    Icons.Default.Delete,
-                                                    contentDescription = "Delete text box",
-                                                    tint = Color(0xFFFCA5A5),
-                                                    modifier = Modifier.size(16.dp)
+                                                TextButton(
+                                                    onClick = { onEditAnnotation(ann) },
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF065F46))
+                                                ) {
+                                                    Icon(Icons.Default.Edit, contentDescription = "Edit text", modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(5.dp))
+                                                    Text("Edit text", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(1.dp)
+                                                        .height(20.dp)
+                                                        .background(Color(0xFFCBD5E1))
                                                 )
+                                                IconButton(onClick = { onDeleteAnnotation(ann.id) }) {
+                                                    Icon(
+                                                        Icons.Default.DeleteOutline,
+                                                        contentDescription = "Delete text box",
+                                                        tint = Color(0xFFB91C1C),
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }

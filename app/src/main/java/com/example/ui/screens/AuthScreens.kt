@@ -13,7 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,14 +65,7 @@ fun LoginScreen(viewModel: SmartBizViewModel) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.background,
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-                        )
-                    )
-                )
+                .background(Color.White)
                 .padding(innerPadding)
                 .safeDrawingPadding()
         ) {
@@ -128,14 +121,14 @@ fun LoginScreen(viewModel: SmartBizViewModel) {
                                 onClick = { viewModel.continueAsGuest() },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp)
+                                    .height(56.dp)
                                     .testTag("continue_as_guest_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             ) {
-                                Icon(Icons.Default.PersonOutline, contentDescription = null, modifier = Modifier.size(19.dp))
+                                Icon(Icons.Default.PersonOutline, contentDescription = null, modifier = Modifier.size(21.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.continue_as_guest), fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.continue_as_guest), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                             }
                             Text(
                                 text = stringResource(R.string.guest_subtitle),
@@ -196,11 +189,11 @@ fun LoginScreen(viewModel: SmartBizViewModel) {
                                 onClick = { viewModel.signIn(email, password) },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
+                                    .height(52.dp)
                                     .testTag("login_submit_button"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Text("Sign In", fontWeight = FontWeight.Bold)
+                                Text("Sign In", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                             }
 
                             Row(
@@ -352,10 +345,10 @@ fun SignupScreen(viewModel: SmartBizViewModel) {
                     )
                     Button(
                         onClick = { viewModel.signUp(fullName, email, password) },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Register Account", fontWeight = FontWeight.Bold)
+                        Text("Register Account", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),

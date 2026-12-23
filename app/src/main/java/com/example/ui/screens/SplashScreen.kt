@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
-    val haloScale = remember { Animatable(0.4f) }
+    val haloScale = remember { Animatable(0.45f) }
     val haloAlpha = remember { Animatable(0f) }
     val docProgress = remember { Animatable(0f) }
     val linesProgress = remember { Animatable(0f) }
@@ -43,9 +43,9 @@ fun SplashScreen(onFinished: () -> Unit) {
     val creditAlpha = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        // Beat 1: ambient spotlight + document emblem spring in
+        // Beat 1: soft blue/emerald aura + document emblem spring in on crisp white
         launch {
-            haloAlpha.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
+            haloAlpha.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
         }
         launch {
             haloScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow))
@@ -56,9 +56,9 @@ fun SplashScreen(onFinished: () -> Unit) {
         // Beat 2: ruled ink lines reveal
         launch {
             delay(220)
-            linesProgress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            linesProgress.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
         }
-        // Beat 3: fountain-pen nib sweeps cleanly onto the page + tip pulse
+        // Beat 3: fountain-pen nib sweeps cleanly onto the page + emerald tip pulse
         launch {
             delay(320)
             nibProgress.animateTo(1f, spring(dampingRatio = 0.66f, stiffness = Spring.StiffnessMediumLow))
@@ -67,13 +67,13 @@ fun SplashScreen(onFinished: () -> Unit) {
         // Beat 4: wordmark & tagline glide up smoothly
         launch {
             delay(560)
-            launch { titleAlpha.animateTo(1f, tween(450, easing = FastOutSlowInEasing)) }
+            launch { titleAlpha.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
             titleOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
         }
         // Beat 5: "created by shubham" credit fades up gracefully at bottom
         launch {
             delay(850)
-            creditAlpha.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
+            creditAlpha.animateTo(1f, tween(480, easing = FastOutSlowInEasing))
         }
         delay(1900)
         onFinished()
@@ -82,15 +82,7 @@ fun SplashScreen(onFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF061B38),
-                        Color(0xFF0A2A56),
-                        Color(0xFF07213F)
-                    )
-                )
-            )
+            .background(Color.White)
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
@@ -99,7 +91,7 @@ fun SplashScreen(onFinished: () -> Unit) {
             .safeDrawingPadding()
             .testTag("splash_screen")
     ) {
-        // Soft ambient studio halo behind emblem
+        // Subtle blue & emerald ambient studio halo on pure white
         Canvas(
             modifier = Modifier
                 .size(320.dp)
@@ -113,8 +105,8 @@ fun SplashScreen(onFinished: () -> Unit) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF14B8A6).copy(alpha = 0.24f),
-                        Color(0xFF0B63CE).copy(alpha = 0.22f),
+                        Color(0xFF0F766E).copy(alpha = 0.12f),
+                        Color(0xFF0B63CE).copy(alpha = 0.10f),
                         Color.Transparent
                     )
                 )
@@ -151,16 +143,16 @@ fun SplashScreen(onFinished: () -> Unit) {
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.5).sp
                     ),
-                    color = Color.White
+                    color = Color(0xFF111827)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Pro Text & PDF Studio",
                     style = MaterialTheme.typography.bodyMedium.copy(
                         letterSpacing = 1.2.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.SemiBold
                     ),
-                    color = Color(0xFF93C5FD)
+                    color = Color(0xFF047857)
                 )
             }
         }
@@ -174,12 +166,12 @@ fun SplashScreen(onFinished: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             CreatorCreditFooter(
-                textColor = Color.White.copy(alpha = 0.72f)
+                textColor = Color(0xFF374151)
             )
             Text(
                 text = "Tap anywhere to continue",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.36f)
+                color = Color(0xFF4B5563)
             )
         }
     }

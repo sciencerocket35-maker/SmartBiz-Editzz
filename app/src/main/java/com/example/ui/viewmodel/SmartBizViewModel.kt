@@ -22,11 +22,15 @@ import com.example.data.model.ExportFormat
 import com.example.data.model.PageSizePreset
 import com.example.data.model.PdfTextAnnotation
 import com.example.data.model.PdfTool
+import com.example.data.model.PdfToolId
+import com.example.data.model.PdfToolSpec
+import com.example.data.model.PdfToolsCatalog
 import com.example.data.model.WhiteoutRect
 import com.example.data.repository.SmartBizRepository
 import com.example.util.DocumentExportManager
 import com.example.util.DocumentTemplate
 import com.example.util.ExportResult
+import com.example.util.FileMetricsHelper
 import com.example.util.RichTextHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,6 +57,8 @@ sealed class Screen {
     object Signup : Screen()
     object Dashboard : Screen()
     object DocumentEditor : Screen()
+    object ToolRunner : Screen()
+    object Guide : Screen()
 }
 
 data class EditorSnapshot(
@@ -182,10 +188,134 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
     private val _firebaseAppId = MutableStateFlow("")
     val firebaseAppId: StateFlow<String> = _firebaseAppId.asStateFlow()
 
+    // All PDF Tools & Guide state
+    private val prefs = application.getSharedPreferences("smartbiz_prefs", Context.MODE_PRIVATE)
+
+    private val _activeToolSpec = MutableStateFlow(PdfToolsCatalog.byId(PdfToolId.MERGE))
+    val activeToolSpec: StateFlow<PdfToolSpec> = _activeToolSpec.asStateFlow()
+
+    private val _recentToolIds = MutableStateFlow<List<PdfToolId>>(emptyList())
+    val recentToolIds: StateFlow<List<PdfToolId>> = _recentToolIds.asStateFlow()
+
+    private val _favoriteToolIds = MutableStateFlow<Set<PdfToolId>>(emptySet())
+    val favoriteToolIds: StateFlow<Set<PdfToolId>> = _favoriteToolIds.asStateFlow()
+
+    private val _favoriteDocIds = MutableStateFlow<Set<Int>>(emptySet())
+    val favoriteDocIds: StateFlow<Set<Int>> = _favoriteDocIds.asStateFlow()
+
     init {
         val database = SmartBizDatabase.getDatabase(application)
         repository = SmartBizRepository(database.smartBizDao())
         _isFirebaseActive.value = FirebaseAuthService.initialize(application)
+        val savedRecent = prefs.getString("recent_tools", "").orEmpty()
+        _recentToolIds.value = savedRecent.split(",")
+            .mapNotNull { name -> PdfToolId.entries.firstOrNull { it.name == name.trim() } }
+            .take(5)
+        val savedFavTools = prefs.getString("favorite_tools", "").orEmpty()
+        _favoriteToolIds.value = savedFavTools.split(",")
+            .mapNotNull { name -> PdfToolId.entries.firstOrNull { it.name == name.trim() } }
+            .toSet()
+        val savedFavDocs = prefs.getString("favorite_docs", "").orEmpty()
+        _favoriteDocIds.value = savedFavDocs.split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .toSet()
+    }
+
+    fun toggleFavoriteTool(id: PdfToolId) {
+        val next = _favoriteToolIds.value.toMutableSet().apply {
+            if (!add(id)) remove(id)
+        }
+        _favoriteToolIds.value = next
+        prefs.edit().putString("favorite_tools", next.joinToString(",") { it.name }).apply()
+    }
+
+    fun toggleFavoriteDoc(docId: Int) {
+        val next = _favoriteDocIds.value.toMutableSet().apply {
+            if (!add(docId)) remove(docId)
+        }
+        _favoriteDocIds.value = next
+        prefs.edit().putString("favorite_docs", next.joinToString(",")).apply()
+    }
+
+    fun renameDocument(doc: DocumentEntity, newNameRaw: String) {
+        val cleanName = FileMetricsHelper.ensureExtension(newNameRaw, doc.extension)
+        viewModelScope.launch {
+            val updated = doc.copy(fileName = cleanName, lastModified = System.currentTimeMillis())
+            repository.updateDocument(updated)
+            if (_selectedDocument.value?.id == doc.id) {
+                _selectedDocument.value = updated
+                _editorTitle.value = cleanName
+            }
+            _editorNotification.value = "Renamed to '$cleanName'."
+        }
+    }
+
+    fun duplicateDocument(doc: DocumentEntity) {
+        val user = _currentUser.value ?: return
+        viewModelScope.launch {
+            val base = doc.fileName.substringBeforeLast(".")
+            val copyName = FileMetricsHelper.ensureExtension("$base (Copy)", doc.extension)
+            val newPdfPath = doc.sourceFilePath?.let { srcPath ->
+                withContext(Dispatchers.IO) {
+                    val src = File(srcPath)
+                    if (src.exists()) {
+                        val dest = File(src.parentFile, "${System.currentTimeMillis()}_${FileMetricsHelper.sanitizeFileName(copyName)}.pdf")
+                        src.copyTo(dest, overwrite = true)
+                        dest.absolutePath
+                    } else null
+                }
+            }
+            val copyEntity = doc.copy(
+                id = 0,
+                userId = user.id,
+                fileName = copyName,
+                uploadDate = System.currentTimeMillis(),
+                lastModified = System.currentTimeMillis(),
+                sourceFilePath = newPdfPath
+            )
+            repository.saveDocument(copyEntity)
+            _editorNotification.value = "Duplicated as '$copyName'."
+        }
+    }
+
+    fun openTool(spec: PdfToolSpec) {
+        val updated = (listOf(spec.id) + _recentToolIds.value.filterNot { it == spec.id }).take(5)
+        _recentToolIds.value = updated
+        prefs.edit().putString("recent_tools", updated.joinToString(",") { it.name }).apply()
+        if (spec.id == PdfToolId.EDIT_PDF) {
+            createFromTemplate(com.example.util.DocumentTemplates.all.first())
+        } else {
+            _activeToolSpec.value = spec
+            _currentScreen.value = Screen.ToolRunner
+        }
+    }
+
+    fun openGuide() {
+        _currentScreen.value = Screen.Guide
+    }
+
+    fun openPdfFileInEditor(context: Context, file: File, displayName: String) {
+        val user = _currentUser.value ?: return
+        viewModelScope.launch {
+            val savedFile = withContext(Dispatchers.IO) {
+                val pdfDir = File(context.filesDir, "imported_pdfs").apply { mkdirs() }
+                val safeName = "${System.currentTimeMillis()}_${displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")}"
+                val target = File(pdfDir, safeName)
+                file.copyTo(target, overwrite = true)
+                target
+            }
+            val entity = DocumentEntity(
+                userId = user.id,
+                fileName = displayName,
+                fileSize = savedFile.length(),
+                textContent = "Processed with SmartBiz editz offline tools. Switch to PDF Editor mode to add text, whiteout, or highlights.",
+                extension = "pdf",
+                formatJson = DocumentFormatState().toJsonString(),
+                sourceFilePath = savedFile.absolutePath
+            )
+            val newId = repository.saveDocument(entity).toInt()
+            selectDocument(entity.copy(id = newId), openInPdfMode = true)
+        }
     }
 
     fun configureFirebaseCredentials(apiKey: String, projectId: String, appId: String) {
@@ -1220,12 +1350,7 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
         input.hashCode().toString()
     }
 
-    fun formatBytes(bytes: Long): String {
-        if (bytes < 1024) return "$bytes B"
-        val exp = (Math.log(bytes.toDouble()) / Math.log(1024.0)).toInt()
-        val pre = "KMGTPE"[exp - 1]
-        return String.format(Locale.getDefault(), "%.1f %sB", bytes / Math.pow(1024.0, exp.toDouble()), pre)
-    }
+    fun formatBytes(bytes: Long): String = FileMetricsHelper.formatBytes(bytes)
 
     fun formatDate(timestamp: Long): String =
         SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date(timestamp))

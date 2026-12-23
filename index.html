@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#FFFFFF" />
+  <title>SmartBiz editz — Pro Text &amp; PDF Studio</title>
+  <meta name="description" content="Crisp white Sejda-style Pro Text &amp; PDF Editor with Guest Mode, font &amp; color controls, PDF overlays, and instant downloads. Created by shubham." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230B63CE'/%3E%3Cpath d='M16 11h22l10 10v32a3 3 0 0 1-3 3H16a3 3 0 0 1-3-3V14a3 3 0 0 1 3-3z' fill='%23fff'/%3E%3Cpath d='M38 11v10h10z' fill='%23D0DFF2'/%3E%3Cpath d='M37 40l11-11 4 4-11 11-6 2z' fill='%230F766E'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Playfair+Display:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/web/styles.css" />
+</head>
+<body>
+  <!-- Animated Crisp White Splash Screen -->
+  <section id="view-splash" class="splash-screen" role="button" tabindex="0" aria-label="Skip intro animation">
+    <div class="splash-halo"></div>
+    <div class="splash-center">
+      <div class="splash-emblem" aria-hidden="true">
+        <svg viewBox="0 0 120 120" width="112" height="112">
+          <defs>
+            <linearGradient id="sbBlueGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#0B63CE" />
+              <stop offset="100%" stop-color="#084B9E" />
+            </linearGradient>
+            <linearGradient id="sbTealGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#14B8A6" />
+              <stop offset="100%" stop-color="#0D9488" />
+            </linearGradient>
+          </defs>
+          <rect class="emblem-badge" x="0" y="0" width="120" height="120" rx="30" fill="url(#sbBlueGrad)" />
+          <g class="emblem-doc">
+            <path d="M31 21h36l17 17v58a4 4 0 0 1-4 4H31a4 4 0 0 1-4-4V25a4 4 0 0 1 4-4z" fill="#FFFFFF" />
+            <path d="M67 21v17h17z" fill="#D0DFF2" />
+            <line class="emblem-line l1" x1="38" y1="45" x2="66" y2="45" stroke="#94A8C3" stroke-width="3.8" stroke-linecap="round" />
+            <line class="emblem-line l2" x1="38" y1="56" x2="72" y2="56" stroke="#94A8C3" stroke-width="3.8" stroke-linecap="round" />
+            <line class="emblem-line l3" x1="38" y1="67" x2="68" y2="67" stroke="#94A8C3" stroke-width="3.8" stroke-linecap="round" />
+            <line class="emblem-line l4" x1="38" y1="78" x2="62" y2="78" stroke="#94A8C3" stroke-width="3.8" stroke-linecap="round" />
+            <line class="emblem-line l5" x1="38" y1="89" x2="54" y2="89" stroke="#94A8C3" stroke-width="3.8" stroke-linecap="round" />
+          </g>
+          <g class="emblem-nib" transform="translate(78, 70) rotate(42)">
+            <rect x="-8" y="-26" width="16" height="18" rx="2.5" fill="#0F766E" />
+            <rect x="-8.5" y="-9" width="17" height="4.5" fill="#0B253A" />
+            <path d="M-7.5 -4.5h15l3 12-10.5 15-10.5-15z" fill="url(#sbTealGrad)" stroke="rgba(255,255,255,0.35)" stroke-width="1.2" />
+            <line x1="0" y1="6" x2="0" y2="22" stroke="#0B253A" stroke-width="2.2" stroke-linecap="round" />
+            <circle cx="0" cy="6" r="3.3" fill="#0B253A" />
+          </g>
+        </svg>
+      </div>
+      <h1 class="splash-title">SmartBiz editz</h1>
+      <p class="splash-subtitle">Pro Text &amp; PDF Studio</p>
+    </div>
+    <div class="splash-footer">
+      <p class="creator-credit">created by shubham</p>
+      <span class="splash-hint">Tap anywhere to continue</span>
+    </div>
+  </section>
+
+  <!-- Welcome / Login / Guest View -->
+  <section id="view-auth" class="screen hidden">
+    <div class="auth-shell">
+      <div class="auth-spacer"></div>
+      <div class="auth-content">
+        <div class="brand-lockup">
+          <div class="brand-logo-slot" data-logo="52"></div>
+          <div>
+            <h1 class="brand-name">SmartBiz editz</h1>
+            <p class="brand-tagline">Pro Text &amp; PDF Studio &bull; PC, Laptop &amp; Mobile</p>
+          </div>
+        </div>
+
+        <div class="card auth-card">
+          <div id="auth-login-pane">
+            <button id="btn-guest" class="btn btn-emerald btn-lg btn-block" type="button">
+              <span class="btn-icon">&#9786;</span>
+              Continue as Guest
+            </button>
+            <p class="muted-note center">No sign-in needed &bull; Files saved locally on this device</p>
+
+            <div class="divider-text"><span>or sign in</span></div>
+
+            <div id="auth-error" class="form-error hidden" role="alert"></div>
+            <div id="auth-success" class="form-success hidden"></div>
+
+            <form id="login-form" class="stack-sm">
+              <label class="field">
+                <span>Email</span>
+                <input id="login-email" type="email" autocomplete="email" placeholder="you@company.com" required />
+              </label>
+              <label class="field">
+                <span>Password</span>
+                <input id="login-password" type="password" autocomplete="current-password" placeholder="Enter password" required />
+              </label>
+              <button class="btn btn-primary btn-block" type="submit">Sign In</button>
+            </form>
+
+            <div class="auth-links">
+              <button id="btn-show-signup" class="link-btn" type="button">Create Account</button>
+              <span class="chip chip-soft">Pure White Studio</span>
+            </div>
+          </div>
+
+          <div id="auth-signup-pane" class="hidden">
+            <h2 class="pane-title">Create Account</h2>
+            <div id="signup-error" class="form-error hidden" role="alert"></div>
+            <form id="signup-form" class="stack-sm">
+              <label class="field">
+                <span>Full Name</span>
+                <input id="signup-name" type="text" placeholder="Your full name" required />
+              </label>
+              <label class="field">
+                <span>Email</span>
+                <input id="signup-email" type="email" placeholder="you@company.com" required />
+              </label>
+              <label class="field">
+                <span>Password (6+ chars)</span>
+                <input id="signup-password" type="password" minlength="6" placeholder="Minimum 6 characters" required />
+              </label>
+              <button class="btn btn-primary btn-block" type="submit">Register Account</button>
+            </form>
+            <div class="auth-links">
+              <button id="btn-back-login" class="link-btn" type="button">Back to Sign In</button>
+              <button id="btn-signup-guest" class="link-btn" type="button">Try as Guest</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <footer class="creator-credit">created by shubham</footer>
+    </div>
+  </section>
+
+  <!-- Dashboard Studio -->
+  <section id="view-dashboard" class="screen hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-logo-slot" data-logo="38"></div>
+        <div>
+          <div class="topbar-title-row">
+            <span class="topbar-title">SmartBiz editz</span>
+            <button id="guest-badge" class="chip chip-emerald hidden" type="button">Guest Mode</button>
+          </div>
+          <p id="dashboard-subtitle" class="topbar-sub">Pro Text &amp; PDF Studio</p>
+        </div>
+      </div>
+      <div class="topbar-actions topbar-nav-wrap">
+        <button id="btn-all-tools" class="btn btn-all-tools" type="button" aria-haspopup="dialog" aria-expanded="false">
+          All Tools <span aria-hidden="true">&#9662;</span>
+        </button>
+        <div class="top-shortcuts hide-mobile" aria-label="Popular PDF tools">
+          <button class="shortcut-link" data-open-tool="edit_pdf" type="button">Edit</button>
+          <button class="shortcut-link" data-open-tool="fill_sign" type="button">Fill &amp; Sign</button>
+          <button class="shortcut-link" data-open-tool="merge" type="button">Merge</button>
+          <button class="shortcut-link" data-open-tool="compress" type="button">Compress</button>
+          <button class="shortcut-link" data-open-tool="split_by_pages" type="button">Split</button>
+        </div>
+        <button id="btn-open-guide" class="btn btn-outline btn-sm" type="button">&#128214; Guide</button>
+        <button id="dash-import-btn" class="btn btn-emerald btn-sm" type="button">Upload</button>
+        <button id="dash-new-btn" class="btn btn-outline btn-sm hide-mobile" type="button">+ New Doc</button>
+        <button id="dash-logout-btn" class="btn btn-ghost btn-sm" type="button">Exit</button>
+      </div>
+    </header>
+
+    <main class="dash-main">
+      <!-- Guided 3-Step Flow Strip -->
+      <nav class="flow-strip" aria-label="Document workflow steps">
+        <button class="flow-step active" data-flow-step="upload" type="button">
+          <span class="flow-num">1</span>
+          <span class="flow-label">Upload</span>
+        </button>
+        <span class="flow-chevron" aria-hidden="true">&#8250;</span>
+        <button class="flow-step" data-flow-step="edit" type="button">
+          <span class="flow-num">2</span>
+          <span class="flow-label">Edit</span>
+        </button>
+        <span class="flow-chevron" aria-hidden="true">&#8250;</span>
+        <button class="flow-step" data-flow-step="download" type="button">
+          <span class="flow-num">3</span>
+          <span class="flow-label">Download</span>
+        </button>
+      </nav>
+
+      <!-- Dismissible Guest Upgrade Banner -->
+      <div id="guest-upgrade-banner" class="upgrade-banner hidden">
+        <div class="upgrade-text">
+          <strong>Save your workspace as an account</strong>
+          <span>Create an account anytime &mdash; all local guest documents move over automatically.</span>
+        </div>
+        <div class="upgrade-actions">
+          <button id="btn-open-upgrade" class="btn btn-emerald btn-sm" type="button">Upgrade</button>
+          <button id="btn-dismiss-upgrade" class="icon-btn" type="button" aria-label="Dismiss">&times;</button>
+        </div>
+      </div>
+
+      <!-- High-Contrast Centered Hero & Extra-Large Upload Dropzone -->
+      <div class="sejda-hero">
+        <h1 class="sejda-hero-title">Edit PDF &amp; Business Documents</h1>
+        <p class="sejda-hero-sub">Upload any file to edit text, whiteout, highlight, adjust fonts &amp; colors, and download a crisp PDF.</p>
+
+        <div class="sejda-dropzone">
+          <div class="sejda-dropzone-actions">
+            <button id="hero-import-pdf" class="btn btn-emerald sejda-upload-btn" type="button">
+              <span class="upload-ico" aria-hidden="true">&#8682;</span>
+              <span class="upload-copy">
+                <strong>Upload PDF or File</strong>
+                <small>Drag &amp; drop or click &bull; PDF, TXT, or HTML</small>
+              </span>
+            </button>
+            <button id="hero-new-doc" class="btn btn-outline sejda-blank-btn" type="button">
+              + Create Blank Document
+            </button>
+          </div>
+          <div class="sejda-trust-row">
+            <span>&#10003; Private &amp; local</span>
+            <span>&#10003; No watermarks</span>
+            <span>&#10003; PC, laptop &amp; mobile</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Templates Strip -->
+      <section class="section-block">
+        <h2 class="section-title">Quick Templates</h2>
+        <div id="templates-row" class="templates-row"></div>
+      </section>
+
+      <!-- Search + Filter + Documents -->
+      <section class="section-block">
+        <div class="docs-header">
+          <div>
+            <h2 id="docs-count-title" class="section-title">Your Documents (0)</h2>
+            <p id="dash-total-size" class="muted-note tabular">Total stored: 0 B</p>
+          </div>
+          <div class="filter-group">
+            <button class="filter-chip active" data-filter="all" type="button">All</button>
+            <button class="filter-chip" data-filter="starred" type="button">&#9733; Starred</button>
+            <button class="filter-chip" data-filter="pdf" type="button">PDF</button>
+            <button class="filter-chip" data-filter="text" type="button">Text</button>
+          </div>
+        </div>
+        <input id="dash-search" class="search-input" type="search" placeholder="Search documents by name or content..." />
+        <div id="docs-list" class="docs-grid"></div>
+      </section>
+
+      <footer class="creator-credit dash-credit">created by shubham</footer>
+    </main>
+  </section>
+
+  <!-- Sejda-Style Pro Text & PDF Editor -->
+  <section id="view-editor" class="screen hidden">
+    <header class="editor-topbar">
+      <div class="editor-top-left">
+        <button id="editor-back" class="icon-btn" type="button" aria-label="Back to dashboard">&larr;</button>
+        <input id="editor-title" class="title-input" type="text" aria-label="Document title" />
+        <span id="save-indicator" class="save-badge">Saved</span>
+      </div>
+
+      <div id="mode-switch" class="segmented hidden">
+        <button class="seg-btn active" data-mode="text" type="button">Pro Text</button>
+        <button class="seg-btn" data-mode="pdf" type="button">PDF Canvas</button>
+      </div>
+
+      <div class="editor-top-right">
+        <button id="btn-undo" class="icon-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">&#8630;</button>
+        <button id="btn-redo" class="icon-btn" type="button" title="Redo (Ctrl+Y)" aria-label="Redo">&#8631;</button>
+        <div class="zoom-box hide-mobile">
+          <button id="btn-zoom-out" class="icon-btn sm" type="button" aria-label="Zoom out">&minus;</button>
+          <span id="zoom-label">100%</span>
+          <button id="btn-zoom-in" class="icon-btn sm" type="button" aria-label="Zoom in">+</button>
+        </div>
+        <button id="btn-toggle-find" class="btn btn-outline btn-sm" type="button">Find</button>
+        <button id="btn-save" class="btn btn-outline btn-sm" type="button">Save</button>
+        <button id="btn-download" class="btn btn-emerald btn-sm" type="button">&#11015; Download</button>
+      </div>
+    </header>
+
+    <!-- Guided 3-Step Flow Strip inside Editor -->
+    <div class="editor-flow-wrap">
+      <nav id="editor-flow-strip" class="flow-strip compact" aria-label="Editor workflow steps">
+        <button class="flow-step done" data-flow-step="upload" type="button">
+          <span class="flow-num">&#10003;</span>
+          <span class="flow-label">Upload</span>
+        </button>
+        <span class="flow-chevron" aria-hidden="true">&#8250;</span>
+        <button class="flow-step active" data-flow-step="edit" type="button">
+          <span class="flow-num">2</span>
+          <span class="flow-label">Edit</span>
+        </button>
+        <span class="flow-chevron" aria-hidden="true">&#8250;</span>
+        <button class="flow-step" data-flow-step="download" type="button">
+          <span class="flow-num">3</span>
+          <span class="flow-label">Download</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- Main Pro Formatting Ribbon -->
+    <div class="ribbon" role="toolbar" aria-label="Text formatting toolbar">
+      <select id="ctrl-font" class="ribbon-select" aria-label="Font family">
+        <option value="Inter, sans-serif">Inter</option>
+        <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta</option>
+        <option value="Merriweather, Georgia, serif">Merriweather</option>
+        <option value="'Playfair Display', Georgia, serif">Playfair Display</option>
+        <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+        <option value="'Dancing Script', cursive">Signature Script</option>
+      </select>
+
+      <div class="size-stepper">
+        <button id="btn-size-minus" type="button" aria-label="Decrease font size">&minus;</button>
+        <select id="ctrl-size" aria-label="Font size"></select>
+        <button id="btn-size-plus" type="button" aria-label="Increase font size">+</button>
+      </div>
+
+      <span class="ribbon-sep"></span>
+
+      <button id="btn-bold" class="tool-btn" type="button" title="Bold (Ctrl+B)"><b>B</b></button>
+      <button id="btn-italic" class="tool-btn" type="button" title="Italic (Ctrl+I)"><i>I</i></button>
+      <button id="btn-underline" class="tool-btn" type="button" title="Underline (Ctrl+U)"><u>U</u></button>
+      <button id="btn-strike" class="tool-btn" type="button" title="Strikethrough"><s>S</s></button>
+
+      <span class="ribbon-sep"></span>
+
+      <label class="color-btn" title="Text color">
+        <span class="color-glyph">A</span>
+        <span id="fg-swatch-bar" class="color-bar" style="background:#0F172A"></span>
+        <input id="ctrl-fg-color" type="color" value="#0F172A" />
+      </label>
+
+      <label class="color-btn" title="Highlight color">
+        <span class="color-glyph hl">H</span>
+        <span id="bg-swatch-bar" class="color-bar" style="background:#FEF08A"></span>
+        <input id="ctrl-bg-color" type="color" value="#FEF08A" />
+      </label>
+      <button id="btn-clear-hl" class="tool-btn sm-text" type="button" title="Remove highlight">No HL</button>
+
+      <span class="ribbon-sep"></span>
+
+      <button class="tool-btn" data-align="left" type="button" title="Align left">&#8801;</button>
+      <button class="tool-btn" data-align="center" type="button" title="Align center">&#8644;</button>
+      <button class="tool-btn" data-align="right" type="button" title="Align right">&#8649;</button>
+      <button class="tool-btn" data-align="justify" type="button" title="Justify">&#9776;</button>
+
+      <span class="ribbon-sep"></span>
+
+      <button id="btn-bullets" class="tool-btn sm-text" type="button" title="Bullet list">&bull; List</button>
+      <button id="btn-numbers" class="tool-btn sm-text" type="button" title="Numbered list">1. List</button>
+
+      <select id="ctrl-line-height" class="ribbon-select compact" aria-label="Line spacing">
+        <option value="1.2">1.2x</option>
+        <option value="1.45" selected>1.45x</option>
+        <option value="1.65">1.65x</option>
+        <option value="2">2.0x</option>
+      </select>
+
+      <select id="ctrl-page-size" class="ribbon-select compact" aria-label="Page size">
+        <option value="a4" selected>A4</option>
+        <option value="letter">Letter</option>
+        <option value="legal">Legal</option>
+      </select>
+
+      <span class="ribbon-sep"></span>
+
+      <button id="btn-upper" class="tool-btn sm-text" type="button" title="UPPERCASE">AA</button>
+      <button id="btn-lower" class="tool-btn sm-text" type="button" title="lowercase">aa</button>
+      <button id="btn-titlecase" class="tool-btn sm-text" type="button" title="Title Case">Aa</button>
+      <button id="btn-clear-fmt" class="tool-btn sm-text" type="button" title="Clear formatting">Clear</button>
+    </div>
+
+    <!-- PDF Canvas Tool Strip (shown in PDF mode) -->
+    <div id="pdf-toolbar" class="pdf-toolbar hidden">
+      <button class="pdf-tool active" data-pdf-tool="select" type="button">Select / Drag</button>
+      <button class="pdf-tool" data-pdf-tool="text" type="button">+ Add Text</button>
+      <button class="pdf-tool" data-pdf-tool="whiteout" type="button">Whiteout Cover</button>
+      <button class="pdf-tool" data-pdf-tool="highlight" type="button">Highlight Box</button>
+      <div class="pdf-pager">
+        <button id="pdf-prev" class="icon-btn sm" type="button">&lsaquo;</button>
+        <span id="pdf-page-label">Page 1 / 1</span>
+        <button id="pdf-next" class="icon-btn sm" type="button">&rsaquo;</button>
+      </div>
+      <span id="pdf-hint" class="pdf-hint">Click any tool then tap the PDF page.</span>
+    </div>
+
+    <!-- Main Editor Body -->
+    <div class="editor-body">
+      <div class="canvas-scroll">
+        <!-- Pro Rich Text Paper Sheet -->
+        <div id="text-canvas-wrap" class="paper-stage">
+          <div id="paper-sheet" class="paper-sheet size-a4">
+            <input id="paper-header-input" class="paper-meta-input" type="text" placeholder="Optional header..." />
+            <div id="editor-surface" class="editor-surface" contenteditable="true" spellcheck="true" data-placeholder="Start typing your document here... Select any text to adjust font, size, color, highlight, bold, italic, or alignment."></div>
+            <div class="paper-footer-row">
+              <input id="paper-footer-input" class="paper-meta-input" type="text" placeholder="Optional footer..." />
+              <span id="paper-page-tag" class="paper-page-tag">A4</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Real PDF Canvas Overlay Editor -->
+        <div id="pdf-canvas-wrap" class="paper-stage hidden">
+          <div id="pdf-page-frame" class="pdf-page-frame">
+            <canvas id="pdf-render-canvas"></canvas>
+            <div id="pdf-overlay-layer" class="pdf-overlay-layer"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collapsible Find & Replace Side Panel -->
+      <aside id="find-panel" class="find-panel hidden">
+        <div class="find-panel-head">
+          <strong>Find &amp; Replace</strong>
+          <button id="btn-close-find" class="icon-btn sm" type="button">&times;</button>
+        </div>
+        <div class="stack-sm">
+          <label class="field">
+            <span>Find</span>
+            <input id="find-input" type="text" placeholder="Search text..." />
+          </label>
+          <label class="field">
+            <span>Replace with</span>
+            <input id="replace-input" type="text" placeholder="Replacement..." />
+          </label>
+          <button id="btn-replace-all" class="btn btn-primary btn-block" type="button">Replace All</button>
+          <p id="find-status" class="muted-note"></p>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Floating Deep Emerald Apply & Download Pill -->
+    <button id="btn-apply-floating" class="floating-apply-btn" type="button" aria-label="Apply changes and download PDF">
+      &#11015; Apply &amp; Download PDF
+    </button>
+
+    <!-- Bottom Status Bar -->
+    <footer class="editor-statusbar">
+      <div class="status-left">
+        <span id="stat-words">0 words</span>
+        <span id="stat-chars">0 chars</span>
+        <span id="stat-size" class="size-pill tabular">Size: 0 B</span>
+      </div>
+      <div class="status-right">
+        <span id="stat-info">Inter &bull; 15pt &bull; A4</span>
+        <span class="creator-inline">Ctrl+S save &bull; Ctrl+K tools &bull; created by shubham</span>
+      </div>
+    </footer>
+  </section>
+
+  <!-- Download Modal -->
+  <div id="modal-download" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="download-modal-title">Download Document</h3>
+        <button class="icon-btn sm" data-close-modal="modal-download" type="button">&times;</button>
+      </div>
+      <p class="muted-note">Choose a format to export immediately from your browser:</p>
+      <div class="export-options">
+        <button id="exp-pdf" class="export-card" type="button">
+          <strong>PDF Document (.pdf)</strong>
+          <span>Print-ready PDF keeping fonts, colors, highlights &amp; overlays</span>
+        </button>
+        <button id="exp-html" class="export-card" type="button">
+          <strong>Rich Web Document (.html)</strong>
+          <span>Opens cleanly in Word, Chrome, Safari &amp; editors with full styles</span>
+        </button>
+        <button id="exp-txt" class="export-card" type="button">
+          <strong>Plain Text (.txt)</strong>
+          <span>Clean lightweight text file</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Upgrade Guest Account Modal -->
+  <div id="modal-upgrade" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="upgrade-modal-title">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="upgrade-modal-title">Upgrade Guest Account</h3>
+        <button class="icon-btn sm" data-close-modal="modal-upgrade" type="button">&times;</button>
+      </div>
+      <p id="upgrade-desc" class="muted-note">All local guest documents will move safely into your new account.</p>
+      <div id="upgrade-error" class="form-error hidden"></div>
+      <form id="upgrade-form" class="stack-sm">
+        <label class="field">
+          <span>Full Name</span>
+          <input id="upgrade-name" type="text" required />
+        </label>
+        <label class="field">
+          <span>Email Address</span>
+          <input id="upgrade-email" type="email" required />
+        </label>
+        <label class="field">
+          <span>Password (6+ chars)</span>
+          <input id="upgrade-password" type="password" minlength="6" required />
+        </label>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" data-close-modal="modal-upgrade" type="button">Maybe Later</button>
+          <button class="btn btn-emerald" type="submit">Create &amp; Keep Files</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Sejda-Style All Tools Mega-Menu Overlay -->
+  <div id="all-tools-overlay" class="mega-backdrop hidden" role="dialog" aria-modal="true" aria-label="All PDF Tools">
+    <div class="mega-panel">
+      <div class="mega-head">
+        <div>
+          <h2 class="mega-title">All PDF Tools (<span id="mega-tool-count">28</span>)</h2>
+          <p class="mega-sub">100% private &amp; runs directly inside your browser &mdash; zero server uploads.</p>
+        </div>
+        <div class="mega-head-actions">
+          <button id="mega-open-guide" class="btn btn-outline btn-sm" type="button">&#128214; How-To Guide</button>
+          <button id="mega-close" class="icon-btn" type="button" aria-label="Close all tools">&times;</button>
+        </div>
+      </div>
+      <div class="mega-search-wrap">
+        <input id="mega-search" class="search-input" type="search" placeholder="Search tools (merge, sign, compress, watermark, rotate, crop...)" />
+      </div>
+      <div id="mega-columns" class="mega-columns"></div>
+    </div>
+  </div>
+
+  <!-- Offline PDF Tool Runner View -->
+  <section id="view-tool-runner" class="screen hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="runner-back" class="icon-btn" type="button" aria-label="Back to dashboard">&larr;</button>
+        <span id="runner-icon-circle" class="tool-circle lg"></span>
+        <div>
+          <div class="topbar-title-row">
+            <span id="runner-title" class="topbar-title">PDF Tool</span>
+            <span id="runner-category" class="chip chip-soft">CATEGORY</span>
+          </div>
+          <p id="runner-desc" class="topbar-sub">Process files privately in your browser</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="runner-fav-btn" class="icon-btn" type="button" aria-label="Star favorite tool" title="Pin to favorites">&#9734;</button>
+        <button id="runner-all-tools" class="btn btn-all-tools btn-sm" type="button">All Tools &#9662;</button>
+        <button id="runner-open-guide" class="btn btn-outline btn-sm" type="button">&#128214; Guide</button>
+      </div>
+    </header>
+    <main class="runner-main">
+      <nav id="runner-flow-strip" class="flow-strip compact" aria-label="Tool workflow steps">
+        <button class="flow-step active" data-rstep="upload" type="button"><span class="flow-num">1</span><span class="flow-label">Upload</span></button>
+        <span class="flow-chevron" aria-hidden="true">&#8250;</span>
+        <button class="flow-step" data-rstep="edit" type="button"><span class="flow-num">2</span><span class="flow-label">Configure</span></button>
+        <span class="flow-chevron" aria-hidden="true">&#8250;</span>
+        <button class="flow-step" data-rstep="download" type="button"><span class="flow-num">3</span><span class="flow-label">Download</span></button>
+      </nav>
+
+      <div id="runner-upload-box" class="runner-card runner-drop">
+        <div id="runner-file-controls">
+          <button id="runner-upload-btn" class="btn btn-emerald sejda-upload-btn" type="button">
+            <span class="upload-ico" aria-hidden="true">&#8682;</span>
+            <span class="upload-copy">
+              <strong id="runner-upload-label">Upload PDF File</strong>
+              <small id="runner-upload-hint">Runs locally in browser &bull; Zero server upload</small>
+            </span>
+          </button>
+          <input id="runner-file-input" type="file" hidden />
+        </div>
+        <div id="runner-html-wrap" class="hidden" style="width:100%">
+          <label class="field">
+            <span>Paste HTML or Plain Text</span>
+            <textarea id="runner-html-input" class="runner-textarea" rows="8">&lt;h1&gt;Project Summary&lt;/h1&gt;
+&lt;p&gt;Write or paste HTML or text here to generate a crisp paginated PDF.&lt;/p&gt;</textarea>
+          </label>
+        </div>
+        <div id="runner-file-list" class="runner-file-list"></div>
+      </div>
+
+      <div id="runner-options-card" class="runner-card hidden">
+        <h3 class="runner-card-title">Tool Options</h3>
+        <div id="runner-options-body" class="stack-sm"></div>
+        <label class="field" style="margin-top:12px">
+          <span>Output File Name</span>
+          <input id="runner-output-name" type="text" value="SmartBiz_Output" />
+        </label>
+      </div>
+
+      <button id="runner-process-btn" class="btn btn-emerald btn-lg btn-block runner-process-btn hidden" type="button">
+        &#11015; Process &amp; Download
+      </button>
+
+      <div id="runner-error" class="form-error hidden" role="alert"></div>
+
+      <div id="runner-result-card" class="runner-card runner-result hidden">
+        <div class="result-head">
+          <span class="result-check">&#10003;</span>
+          <div style="flex:1;min-width:0">
+            <strong id="result-title">Ready &amp; Downloaded!</strong>
+            <p id="result-meta" class="muted-note tabular"></p>
+          </div>
+          <span id="result-savings-badge" class="savings-badge tabular">Saved</span>
+        </div>
+        <div class="comp-bar-wrap">
+          <div class="comp-bar-labels tabular">
+            <span id="comp-before-label">Before: 0 B</span>
+            <span id="comp-after-label">After: 0 B</span>
+          </div>
+          <div class="comp-bar-track">
+            <div id="comp-bar-fill" class="comp-bar-fill" style="width:100%"></div>
+          </div>
+        </div>
+        <div class="rename-inline-row">
+          <input id="result-rename-input" class="search-input" type="text" placeholder="Rename output file..." aria-label="Rename output file" />
+          <button id="result-rename-apply" class="btn btn-primary btn-sm" type="button">Rename &amp; Save</button>
+        </div>
+        <pre id="result-text-preview" class="result-text-box hidden"></pre>
+        <div class="result-actions">
+          <button id="result-download-again" class="btn btn-emerald" type="button">&#11015; Download Again</button>
+          <button id="result-copy-text" class="btn btn-outline hidden" type="button">Copy Text</button>
+          <button id="result-reset" class="btn btn-outline" type="button">Process Another</button>
+        </div>
+      </div>
+
+      <footer class="creator-credit dash-credit">created by shubham</footer>
+    </main>
+  </section>
+
+  <!-- Dedicated How-To Guide Page -->
+  <section id="view-guide" class="screen hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="guide-back" class="icon-btn" type="button" aria-label="Back to home">&larr;</button>
+        <div>
+          <span class="topbar-title">How-To Guide</span>
+          <p class="topbar-sub">Simple step-by-step instructions for every PDF tool</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="guide-all-tools" class="btn btn-all-tools btn-sm" type="button">All Tools &#9662;</button>
+      </div>
+    </header>
+    <main class="dash-main">
+      <div class="guide-banner">
+        <h2>Start in 3 Easy Steps</h2>
+        <div class="guide-quick-grid">
+          <div class="guide-quick-card"><span class="flow-num active-num">1</span><strong>Pick or Star a Tool</strong><p>Open All Tools (Ctrl+K) or star tools to pin them on top.</p></div>
+          <div class="guide-quick-card"><span class="flow-num active-num">2</span><strong>Upload &amp; Compare</strong><p>Drag &amp; drop files, see real byte size &amp; live compression estimates.</p></div>
+          <div class="guide-quick-card"><span class="flow-num active-num">3</span><strong>Rename &amp; Download</strong><p>Check the % saved bar, rename cleanly, and download offline.</p></div>
+        </div>
+      </div>
+      <div class="guide-pro-card">
+        <h3>Pro Features &amp; Keyboard Shortcuts</h3>
+        <ul class="guide-pro-list">
+          <li><strong>File Size Everywhere:</strong> See exact sizes on every document card, total workspace size, Editor status bar, and a visual Before &rarr; After bar with <strong>% saved</strong> after processing.</li>
+          <li><strong>Live Estimates:</strong> Compress PDF and PDF to JPG display an honest estimated output range as you switch presets or adjust quality.</li>
+          <li><strong>Inline Rename &amp; Duplicate:</strong> Rename any document on the Dashboard, in the Editor header, or inside Tool Results without re-uploading. Use Duplicate to create a safe copy.</li>
+          <li><strong>Favorites &amp; Drag-Drop:</strong> Star (&#9733;) documents or PDF tools to pin them first, filter by <strong>Starred</strong>, and drag files directly onto any dropzone.</li>
+          <li><strong>True Permanent Redaction:</strong> Redact flattens blacked-out pages into static images so sensitive underlying text is permanently removed.</li>
+        </ul>
+        <div class="shortcuts-grid">
+          <span><kbd>Ctrl</kbd>+<kbd>K</kbd> All Tools</span>
+          <span><kbd>Ctrl</kbd>+<kbd>S</kbd> Save Doc</span>
+          <span><kbd>Ctrl</kbd>+<kbd>F</kbd> Find &amp; Replace</span>
+          <span><kbd>Esc</kbd> Close Modal</span>
+        </div>
+      </div>
+      <input id="guide-search" class="search-input" type="search" placeholder="Search guides (merge, sign, compress, watermark, crop, bates...)" />
+      <div id="guide-sections" class="guide-sections"></div>
+      <div class="guide-tip-box">
+        <strong>Private, Offline &amp; Guest Friendly</strong>
+        <p>Every tool runs inside your own browser using local memory. No files are uploaded to external servers. Guest Mode works immediately with zero sign-in required.</p>
+      </div>
+      <footer class="creator-credit dash-credit">created by shubham</footer>
+    </main>
+  </section>
+
+  <!-- Signature Pad Modal -->
+  <div id="modal-signature" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Create Signature">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3>Create Your Signature</h3>
+        <button class="icon-btn sm" id="sig-close" type="button">&times;</button>
+      </div>
+      <div class="sig-tabs">
+        <button class="seg-btn active" data-sig-tab="draw" type="button">Draw</button>
+        <button class="seg-btn" data-sig-tab="type" type="button">Type</button>
+      </div>
+      <div class="sig-colors">
+        <span>Ink:</span>
+        <button class="ink-dot active" data-ink="#111827" style="background:#111827" type="button" aria-label="Black ink"></button>
+        <button class="ink-dot" data-ink="#1D4ED8" style="background:#1D4ED8" type="button" aria-label="Blue ink"></button>
+        <button class="ink-dot" data-ink="#047857" style="background:#047857" type="button" aria-label="Emerald ink"></button>
+        <button id="sig-clear" class="btn btn-ghost btn-sm" type="button" style="margin-left:auto">Clear</button>
+      </div>
+      <div id="sig-draw-pane">
+        <canvas id="sig-canvas" width="560" height="200"></canvas>
+      </div>
+      <div id="sig-type-pane" class="hidden stack-sm">
+        <input id="sig-type-input" type="text" placeholder="Type your full name" class="sig-type-field" />
+        <div id="sig-type-preview" class="sig-type-preview">Your Signature</div>
+      </div>
+      <div class="modal-actions">
+        <button id="sig-cancel" class="btn btn-outline" type="button">Cancel</button>
+        <button id="sig-save" class="btn btn-emerald" type="button">Use Signature</button>
+      </div>
+    </div>
+  </div>
+
+  <input id="hidden-file-input" type="file" accept=".pdf,.txt,.html,.htm,.md" hidden />
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="/web/app.js"></script>
+  <script src="/web/tools.js"></script>
+</body>
+</html>

@@ -22,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.editor.DocumentEditorScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.GuideScreen
 import com.example.ui.screens.LoginScreen
+import com.example.ui.screens.PdfToolRunnerScreen
 import com.example.ui.screens.SignupScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.SmartBizTheme
@@ -77,6 +79,8 @@ class MainActivity : ComponentActivity() {
                             is Screen.Signup -> SignupScreen(viewModel)
                             is Screen.Dashboard -> DashboardScreen(viewModel)
                             is Screen.DocumentEditor -> DocumentEditorScreen(viewModel)
+                            is Screen.ToolRunner -> PdfToolRunnerScreen(viewModel)
+                            is Screen.Guide -> GuideScreen(viewModel)
                         }
                     }
                 }

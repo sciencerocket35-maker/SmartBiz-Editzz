@@ -34,6 +34,13 @@ import com.example.data.model.EditorPalette
 import com.example.data.model.PdfTextAnnotation
 import com.example.data.model.PdfTool
 import com.example.data.model.colorLongToCompose
+import com.example.ui.theme.LightOutline
+import com.example.ui.theme.LightOutlineSubtle
+import com.example.ui.theme.LightTextPrimary
+import com.example.ui.theme.LightTextSecondary
+import com.example.ui.theme.StudioEmerald
+import com.example.ui.theme.StudioEmeraldBg
+import com.example.ui.theme.StudioEmeraldDark
 import kotlin.math.roundToInt
 
 @Composable
@@ -102,433 +109,448 @@ fun ProFormattingRibbon(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp
+        color = Color.White,
+        tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Optional PDF Tool Strip when editing a real PDF
+            // Sejda-style Centered PDF Tool Bar (Text / Whiteout / Highlight / Select)
             if (editorMode == EditorMode.PDF_CANVAS || (isCompact && hasRealPdf && onSwitchMode != null)) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (isCompact && hasRealPdf && onSwitchMode != null) {
-                        FilterChip(
-                            selected = false,
-                            onClick = {
-                                onSwitchMode(
-                                    if (editorMode == EditorMode.PDF_CANVAS) EditorMode.PRO_TEXT
-                                    else EditorMode.PDF_CANVAS
-                                )
-                            },
-                            label = {
-                                Text(
-                                    if (editorMode == EditorMode.PDF_CANVAS) "Pro Text" else "PDF Canvas",
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    if (editorMode == EditorMode.PDF_CANVAS) Icons.Default.Description else Icons.Default.PictureAsPdf,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        )
-                    }
-                    if (editorMode == EditorMode.PDF_CANVAS) {
-                    PdfToolChip(
-                        label = "Select",
-                        icon = Icons.Default.TouchApp,
-                        selected = activePdfTool == PdfTool.SELECT,
-                        onClick = { onSelectPdfTool(PdfTool.SELECT) },
-                        tag = "pdf_tool_select"
-                    )
-                    PdfToolChip(
-                        label = "Add Text",
-                        icon = Icons.Default.TextFields,
-                        selected = activePdfTool == PdfTool.ADD_TEXT,
-                        onClick = { onSelectPdfTool(PdfTool.ADD_TEXT) },
-                        tag = "pdf_tool_add_text"
-                    )
-                    PdfToolChip(
-                        label = "Whiteout",
-                        icon = Icons.Default.AutoFixNormal,
-                        selected = activePdfTool == PdfTool.WHITEOUT,
-                        onClick = { onSelectPdfTool(PdfTool.WHITEOUT) },
-                        tag = "pdf_tool_whiteout"
-                    )
-                    PdfToolChip(
-                        label = "Highlight",
-                        icon = Icons.Default.BorderColor,
-                        selected = activePdfTool == PdfTool.HIGHLIGHT,
-                        onClick = { onSelectPdfTool(PdfTool.HIGHLIGHT) },
-                        tag = "pdf_tool_highlight"
-                    )
-                    if (!isCompact && activePdfTool != PdfTool.SELECT) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = when (activePdfTool) {
-                                PdfTool.ADD_TEXT -> "Tap anywhere on the PDF page to place editable text"
-                                PdfTool.WHITEOUT -> "Tap the page to drop a white cover block"
-                                PdfTool.HIGHLIGHT -> "Tap the page to drop a highlight bar"
-                                else -> ""
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isCompact && hasRealPdf && onSwitchMode != null) {
+                            SejdaToolPill(
+                                label = if (editorMode == EditorMode.PDF_CANVAS) "Pro Text" else "PDF View",
+                                icon = if (editorMode == EditorMode.PDF_CANVAS) Icons.Default.Description else Icons.Default.PictureAsPdf,
+                                selected = false,
+                                onClick = {
+                                    onSwitchMode(
+                                        if (editorMode == EditorMode.PDF_CANVAS) EditorMode.PRO_TEXT
+                                        else EditorMode.PDF_CANVAS
+                                    )
+                                },
+                                tag = "pdf_mode_toggle_compact"
+                            )
+                            RibbonDivider()
+                        }
+                        if (editorMode == EditorMode.PDF_CANVAS) {
+                            SejdaToolPill(
+                                label = "Select",
+                                icon = Icons.Default.NearMe,
+                                selected = activePdfTool == PdfTool.SELECT,
+                                onClick = { onSelectPdfTool(PdfTool.SELECT) },
+                                tag = "pdf_tool_select"
+                            )
+                            SejdaToolPill(
+                                label = "Text",
+                                icon = Icons.Default.TextFields,
+                                selected = activePdfTool == PdfTool.ADD_TEXT,
+                                onClick = { onSelectPdfTool(PdfTool.ADD_TEXT) },
+                                tag = "pdf_tool_add_text"
+                            )
+                            SejdaToolPill(
+                                label = "Whiteout",
+                                icon = Icons.Default.AutoFixNormal,
+                                selected = activePdfTool == PdfTool.WHITEOUT,
+                                onClick = { onSelectPdfTool(PdfTool.WHITEOUT) },
+                                tag = "pdf_tool_whiteout"
+                            )
+                            SejdaToolPill(
+                                label = "Highlight",
+                                icon = Icons.Default.BorderColor,
+                                selected = activePdfTool == PdfTool.HIGHLIGHT,
+                                onClick = { onSelectPdfTool(PdfTool.HIGHLIGHT) },
+                                tag = "pdf_tool_highlight"
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
 
-            // Main Pro Typography Ribbon
-            Row(
+            // Clean Centered Sejda Formatting Strip
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .background(Color.White),
+                contentAlignment = if (isCompact) Alignment.CenterStart else Alignment.Center
             ) {
-                // Scope indicator badge on wide screens
-                if (!isCompact) {
-                    Surface(
-                        color = if (hasTextSelection || selectedAnnotation != null) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            text = when {
-                                editorMode == EditorMode.PDF_CANVAS && selectedAnnotation != null -> "Text Box"
-                                hasTextSelection -> "Selection"
-                                else -> "Document"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (hasTextSelection || selectedAnnotation != null) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    if (!isCompact) {
+                        val scopeText = when {
+                            editorMode == EditorMode.PDF_CANVAS && selectedAnnotation != null -> "Text Box"
+                            hasTextSelection -> "Selection"
+                            else -> "Document"
+                        }
+                        Surface(
+                            color = if (hasTextSelection || selectedAnnotation != null) StudioEmeraldBg else Color(0xFFF4F7FA),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = scopeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (hasTextSelection || selectedAnnotation != null) StudioEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                        RibbonDivider()
                     }
-                    RibbonDivider()
-                }
 
-                // Font Family Dropdown
-                Box {
+                    // Font Family Picker
+                    Box {
+                        Surface(
+                            modifier = Modifier
+                                .testTag("toolbar_font_family")
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showFontMenu = true },
+                            color = Color.White,
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.2.dp, LightOutline)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = activeFont.displayName,
+                                    fontFamily = activeFont.composeFamily(),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = LightTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 98.dp)
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = "Choose font",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = showFontMenu,
+                            onDismissRequest = { showFontMenu = false },
+                            containerColor = Color.White
+                        ) {
+                            EditorFont.entries.forEach { font ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = font.displayName,
+                                                fontFamily = font.composeFamily(),
+                                                fontSize = 15.sp,
+                                                fontWeight = if (font == activeFont) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                            Spacer(Modifier.width(12.dp))
+                                            Text(
+                                                text = font.category,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    leadingIcon = if (font == activeFont) {
+                                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = StudioEmerald) }
+                                    } else null,
+                                    onClick = {
+                                        onSelectFont(font)
+                                        showFontMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Font Size Stepper (- 15 +)
                     Surface(
-                        modifier = Modifier
-                            .testTag("toolbar_font_family")
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showFontMenu = true },
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        color = Color.White,
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = activeFont.displayName,
-                                fontFamily = activeFont.composeFamily(),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 92.dp)
-                            )
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "Choose font",
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onStepFontSize(-1f) },
+                                modifier = Modifier.testTag("toolbar_font_size_minus")
+                            ) {
+                                Icon(Icons.Default.Remove, contentDescription = "Decrease font size", modifier = Modifier.size(17.dp))
+                            }
 
-                    DropdownMenu(
-                        expanded = showFontMenu,
-                        onDismissRequest = { showFontMenu = false }
-                    ) {
-                        EditorFont.entries.forEach { font ->
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = font.displayName,
-                                            fontFamily = font.composeFamily(),
-                                            fontSize = 15.sp,
-                                            fontWeight = if (font == activeFont) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(
-                                            text = font.category,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Box {
+                                Text(
+                                    text = "${activeSize.roundToInt()}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .testTag("toolbar_font_size_value")
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { showSizeMenu = true }
+                                        .padding(horizontal = 4.dp, vertical = 10.dp)
+                                )
+                                DropdownMenu(
+                                    expanded = showSizeMenu,
+                                    onDismissRequest = { showSizeMenu = false },
+                                    containerColor = Color.White
+                                ) {
+                                    EditorPalette.fontSizePresets.forEach { pt ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = "${pt.roundToInt()} pt",
+                                                    fontWeight = if (pt.roundToInt() == activeSize.roundToInt()) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (pt.roundToInt() == activeSize.roundToInt()) StudioEmerald else MaterialTheme.colorScheme.onSurface
+                                                )
+                                            },
+                                            onClick = {
+                                                onSelectFontSize(pt)
+                                                showSizeMenu = false
+                                            }
                                         )
                                     }
-                                },
-                                leadingIcon = if (font == activeFont) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                onClick = {
-                                    onSelectFont(font)
-                                    showFontMenu = false
                                 }
-                            )
-                        }
-                    }
-                }
+                            }
 
-                // Font Size Stepper (- 15 +) with dropdown presets
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { onStepFontSize(-1f) },
-                            modifier = Modifier.testTag("toolbar_font_size_minus")
-                        ) {
-                            Icon(
-                                Icons.Default.Remove,
-                                contentDescription = "Decrease font size",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        Box {
-                            Text(
-                                text = "${activeSize.roundToInt()}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .testTag("toolbar_font_size_value")
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { showSizeMenu = true }
-                                    .padding(horizontal = 6.dp, vertical = 10.dp)
-                            )
-                            DropdownMenu(
-                                expanded = showSizeMenu,
-                                onDismissRequest = { showSizeMenu = false }
+                            IconButton(
+                                onClick = { onStepFontSize(1f) },
+                                modifier = Modifier.testTag("toolbar_font_size_plus")
                             ) {
-                                EditorPalette.fontSizePresets.forEach { pt ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = "${pt.roundToInt()} pt",
-                                                fontWeight = if (pt.roundToInt() == activeSize.roundToInt()) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        },
-                                        onClick = {
-                                            onSelectFontSize(pt)
-                                            showSizeMenu = false
-                                        }
-                                    )
-                                }
+                                Icon(Icons.Default.Add, contentDescription = "Increase font size", modifier = Modifier.size(17.dp))
                             }
                         }
+                    }
 
+                    RibbonDivider()
+
+                    ToggleFormatButton(
+                        icon = Icons.Default.FormatBold,
+                        contentDescription = "Bold",
+                        active = isBold,
+                        onClick = onToggleBold,
+                        tag = "toolbar_bold"
+                    )
+                    ToggleFormatButton(
+                        icon = Icons.Default.FormatItalic,
+                        contentDescription = "Italic",
+                        active = isItalic,
+                        onClick = onToggleItalic,
+                        tag = "toolbar_italic"
+                    )
+                    ToggleFormatButton(
+                        icon = Icons.Default.FormatUnderlined,
+                        contentDescription = "Underline",
+                        active = isUnderline,
+                        onClick = onToggleUnderline,
+                        tag = "toolbar_underline"
+                    )
+                    if (editorMode == EditorMode.PRO_TEXT) {
+                        ToggleFormatButton(
+                            icon = Icons.Default.FormatStrikethrough,
+                            contentDescription = "Strikethrough",
+                            active = formatState.isStrikethrough,
+                            onClick = onToggleStrikethrough,
+                            tag = "toolbar_strike"
+                        )
+                    }
+
+                    RibbonDivider()
+
+                    ColorIndicatorButton(
+                        icon = Icons.Default.FormatColorText,
+                        indicatorColor = colorLongToCompose(activeTextColor),
+                        contentDescription = "Text color",
+                        onClick = onOpenTextColorPicker,
+                        tag = "toolbar_text_color"
+                    )
+
+                    val hlAlpha = (activeHighlight ushr 24) and 0xFFL
+                    ColorIndicatorButton(
+                        icon = Icons.Default.BorderColor,
+                        indicatorColor = if (hlAlpha > 0L) colorLongToCompose(activeHighlight) else Color.Transparent,
+                        contentDescription = if (editorMode == EditorMode.PDF_CANVAS) "Text box fill color" else "Highlight color",
+                        onClick = onOpenHighlightPicker,
+                        tag = "toolbar_highlight_color"
+                    )
+
+                    RibbonDivider()
+
+                    Box {
+                        val alignIcon = when (activeAlign) {
+                            EditorAlign.LEFT -> Icons.AutoMirrored.Filled.FormatAlignLeft
+                            EditorAlign.CENTER -> Icons.Default.FormatAlignCenter
+                            EditorAlign.RIGHT -> Icons.AutoMirrored.Filled.FormatAlignRight
+                            EditorAlign.JUSTIFY -> Icons.Default.FormatAlignJustify
+                        }
                         IconButton(
-                            onClick = { onStepFontSize(1f) },
-                            modifier = Modifier.testTag("toolbar_font_size_plus")
+                            onClick = { showAlignMenu = true },
+                            modifier = Modifier.testTag("toolbar_align")
                         ) {
                             Icon(
-                                Icons.Default.Add,
-                                contentDescription = "Increase font size",
-                                modifier = Modifier.size(18.dp)
+                                imageVector = alignIcon,
+                                contentDescription = "Text alignment",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                    }
-                }
-
-                RibbonDivider()
-
-                // Bold / Italic / Underline / Strike
-                ToggleFormatButton(
-                    icon = Icons.Default.FormatBold,
-                    contentDescription = "Bold",
-                    active = isBold,
-                    onClick = onToggleBold,
-                    tag = "toolbar_bold"
-                )
-                ToggleFormatButton(
-                    icon = Icons.Default.FormatItalic,
-                    contentDescription = "Italic",
-                    active = isItalic,
-                    onClick = onToggleItalic,
-                    tag = "toolbar_italic"
-                )
-                ToggleFormatButton(
-                    icon = Icons.Default.FormatUnderlined,
-                    contentDescription = "Underline",
-                    active = isUnderline,
-                    onClick = onToggleUnderline,
-                    tag = "toolbar_underline"
-                )
-                if (editorMode == EditorMode.PRO_TEXT) {
-                    ToggleFormatButton(
-                        icon = Icons.Default.FormatStrikethrough,
-                        contentDescription = "Strikethrough",
-                        active = formatState.isStrikethrough,
-                        onClick = onToggleStrikethrough,
-                        tag = "toolbar_strike"
-                    )
-                }
-
-                RibbonDivider()
-
-                // Text Color Button with live swatch bar
-                ColorIndicatorButton(
-                    icon = Icons.Default.FormatColorText,
-                    indicatorColor = colorLongToCompose(activeTextColor),
-                    contentDescription = "Text color",
-                    onClick = onOpenTextColorPicker,
-                    tag = "toolbar_text_color"
-                )
-
-                // Highlight / Fill Color Button
-                val hlAlpha = (activeHighlight ushr 24) and 0xFFL
-                ColorIndicatorButton(
-                    icon = Icons.Default.BorderColor,
-                    indicatorColor = if (hlAlpha > 0L) colorLongToCompose(activeHighlight) else Color.Transparent,
-                    contentDescription = if (editorMode == EditorMode.PDF_CANVAS) "Text box fill color" else "Highlight color",
-                    onClick = onOpenHighlightPicker,
-                    tag = "toolbar_highlight_color"
-                )
-
-                RibbonDivider()
-
-                // Alignment dropdown
-                Box {
-                    val alignIcon = when (activeAlign) {
-                        EditorAlign.LEFT -> Icons.AutoMirrored.Filled.FormatAlignLeft
-                        EditorAlign.CENTER -> Icons.Default.FormatAlignCenter
-                        EditorAlign.RIGHT -> Icons.AutoMirrored.Filled.FormatAlignRight
-                        EditorAlign.JUSTIFY -> Icons.Default.FormatAlignJustify
-                    }
-                    IconButton(
-                        onClick = { showAlignMenu = true },
-                        modifier = Modifier.testTag("toolbar_align")
-                    ) {
-                        Icon(
-                            imageVector = alignIcon,
-                            contentDescription = "Text alignment",
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showAlignMenu,
-                        onDismissRequest = { showAlignMenu = false }
-                    ) {
-                        EditorAlign.entries.forEach { align ->
-                            val itemIcon = when (align) {
-                                EditorAlign.LEFT -> Icons.AutoMirrored.Filled.FormatAlignLeft
-                                EditorAlign.CENTER -> Icons.Default.FormatAlignCenter
-                                EditorAlign.RIGHT -> Icons.AutoMirrored.Filled.FormatAlignRight
-                                EditorAlign.JUSTIFY -> Icons.Default.FormatAlignJustify
-                            }
-                            DropdownMenuItem(
-                                text = { Text(align.label) },
-                                leadingIcon = { Icon(itemIcon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                trailingIcon = if (align == activeAlign) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                onClick = {
-                                    onSelectAlignment(align)
-                                    showAlignMenu = false
+                        DropdownMenu(
+                            expanded = showAlignMenu,
+                            onDismissRequest = { showAlignMenu = false },
+                            containerColor = Color.White
+                        ) {
+                            EditorAlign.entries.forEach { align ->
+                                val itemIcon = when (align) {
+                                    EditorAlign.LEFT -> Icons.AutoMirrored.Filled.FormatAlignLeft
+                                    EditorAlign.CENTER -> Icons.Default.FormatAlignCenter
+                                    EditorAlign.RIGHT -> Icons.AutoMirrored.Filled.FormatAlignRight
+                                    EditorAlign.JUSTIFY -> Icons.Default.FormatAlignJustify
                                 }
+                                DropdownMenuItem(
+                                    text = { Text(align.label) },
+                                    leadingIcon = { Icon(itemIcon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    trailingIcon = if (align == activeAlign) {
+                                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = StudioEmerald) }
+                                    } else null,
+                                    onClick = {
+                                        onSelectAlignment(align)
+                                        showAlignMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (editorMode == EditorMode.PRO_TEXT) {
+                        IconButton(
+                            onClick = onToggleBulletList,
+                            modifier = Modifier.testTag("toolbar_bullets")
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = "Bullet list",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onToggleNumberedList,
+                            modifier = Modifier.testTag("toolbar_numbered")
+                        ) {
+                            Icon(
+                                Icons.Default.FormatListNumbered,
+                                contentDescription = "Numbered list",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onClearFormatting,
+                            modifier = Modifier.testTag("toolbar_clear_format")
+                        ) {
+                            Icon(
+                                Icons.Default.FormatClear,
+                                contentDescription = "Clear formatting",
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-                }
 
-                // Lists & Clear Formatting in Pro Text mode
-                if (editorMode == EditorMode.PRO_TEXT) {
-                    IconButton(
-                        onClick = onToggleBulletList,
-                        modifier = Modifier.testTag("toolbar_bullets")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.FormatListBulleted,
-                            contentDescription = "Bullet list",
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onToggleNumberedList,
-                        modifier = Modifier.testTag("toolbar_numbered")
-                    ) {
-                        Icon(
-                            Icons.Default.FormatListNumbered,
-                            contentDescription = "Numbered list",
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onClearFormatting,
-                        modifier = Modifier.testTag("toolbar_clear_format")
-                    ) {
-                        Icon(
-                            Icons.Default.FormatClear,
-                            contentDescription = "Clear formatting",
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                    RibbonDivider()
 
-                RibbonDivider()
-
-                // More / Spacing / Page Layout button
-                Surface(
-                    modifier = Modifier
-                        .testTag("toolbar_layout_more")
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onOpenLayoutTools() },
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Surface(
+                        modifier = Modifier
+                            .testTag("toolbar_layout_more")
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable { onOpenLayoutTools() },
+                        color = StudioEmeraldBg,
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(1.2.dp, StudioEmerald.copy(alpha = 0.45f))
                     ) {
-                        Icon(
-                            Icons.Default.Tune,
-                            contentDescription = "Page & text settings",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = "Style",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Tune,
+                                contentDescription = "Page & text settings",
+                                modifier = Modifier.size(18.dp),
+                                tint = StudioEmeraldDark
+                            )
+                            Text(
+                                text = "Page",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = StudioEmeraldDark
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SejdaToolPill(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    tag: String
+) {
+    Surface(
+        modifier = Modifier
+            .testTag(tag)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() },
+        color = if (selected) StudioEmeraldBg else Color.White,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            width = 1.2.dp,
+            color = if (selected) StudioEmerald else LightOutline
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = if (selected) StudioEmeraldDark else LightTextSecondary
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) StudioEmeraldDark else LightTextPrimary,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+            )
         }
     }
 }
@@ -546,16 +568,13 @@ private fun ToggleFormatButton(
         modifier = Modifier
             .testTag(tag)
             .clip(RoundedCornerShape(8.dp))
-            .background(
-                if (active) MaterialTheme.colorScheme.primaryContainer
-                else Color.Transparent
-            )
+            .background(if (active) StudioEmeraldBg else Color.Transparent)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             modifier = Modifier.size(20.dp),
-            tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            tint = if (active) StudioEmerald else MaterialTheme.colorScheme.onSurface
         )
     }
 }
@@ -600,36 +619,12 @@ private fun ColorIndicatorButton(
 }
 
 @Composable
-private fun PdfToolChip(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    tag: String
-) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-        leadingIcon = {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-        },
-        modifier = Modifier.testTag(tag),
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            selectedLeadingIconColor = MaterialTheme.colorScheme.primary
-        )
-    )
-}
-
-@Composable
 private fun RibbonDivider() {
     Box(
         modifier = Modifier
             .padding(horizontal = 4.dp)
             .width(1.dp)
-            .height(24.dp)
+            .height(22.dp)
             .background(MaterialTheme.colorScheme.outlineVariant)
     )
 }
@@ -657,7 +652,7 @@ fun QuickColorSwatchRow(
                     .background(if (isNone) MaterialTheme.colorScheme.surfaceVariant else colorLongToCompose(argb))
                     .border(
                         width = if (isSelected) 2.5.dp else 1.dp,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        color = if (isSelected) StudioEmerald else MaterialTheme.colorScheme.outline,
                         shape = CircleShape
                     )
                     .clickable { onSelect(argb) },

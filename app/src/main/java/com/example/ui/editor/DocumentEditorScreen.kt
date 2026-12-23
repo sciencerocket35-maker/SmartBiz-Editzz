@@ -53,6 +53,16 @@ import com.example.data.model.EditorPalette
 import com.example.data.model.ExportFormat
 import com.example.data.model.PdfTextAnnotation
 import com.example.data.model.colorLongToCompose
+import com.example.ui.components.GuidedFlowStrip
+import com.example.ui.components.StudioFlowStep
+import com.example.ui.theme.LightOutline
+import com.example.ui.theme.LightOutlineSubtle
+import com.example.ui.theme.LightTextMuted
+import com.example.ui.theme.LightTextPrimary
+import com.example.ui.theme.LightTextSecondary
+import com.example.ui.theme.StudioEmerald
+import com.example.ui.theme.StudioEmeraldBg
+import com.example.ui.theme.StudioEmeraldDark
 import com.example.ui.viewmodel.Screen
 import com.example.ui.viewmodel.SmartBizViewModel
 import com.example.util.DocumentExportManager
@@ -191,14 +201,15 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                 // On mobile/compact screens, dock the formatting ribbon smoothly above keyboard & nav bar
                 if (!isWide) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 6.dp,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = Color.White,
+                        shadowElevation = 4.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .imePadding()
                     ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         ProFormattingRibbon(
                             formatState = formatState,
                             editorMode = editorMode,
@@ -224,6 +235,7 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                             hasRealPdf = hasRealPdf,
                             onSwitchMode = { viewModel.setEditorMode(it) }
                         )
+                        }
                     }
                 }
             }
@@ -233,7 +245,29 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // On desktop/laptop/tablet, show the crisp Sejda ribbon directly below the header bar
+                // Guided 3-Step Flow Strip: 1. Upload -> 2. Edit -> 3. Download
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .padding(horizontal = if (isWide) 20.dp else 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GuidedFlowStrip(
+                        activeStep = if (showExportDialog) StudioFlowStep.DOWNLOAD else StudioFlowStep.EDIT,
+                        onStepClick = { step ->
+                            when (step) {
+                                StudioFlowStep.UPLOAD -> viewModel.navigateTo(Screen.Dashboard)
+                                StudioFlowStep.EDIT -> showExportDialog = false
+                                StudioFlowStep.DOWNLOAD -> showExportDialog = true
+                            }
+                        },
+                        modifier = Modifier.widthIn(max = 720.dp)
+                    )
+                }
+                HorizontalDivider(color = LightOutlineSubtle)
+
+                // On desktop/laptop/tablet, show the crisp Sejda ribbon directly below the flow strip
                 if (isWide) {
                     ProFormattingRibbon(
                         formatState = formatState,
@@ -324,6 +358,39 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                                 }
                             }
                         }
+
+                        // Floating Bottom "Apply & Download" Deep Emerald Pill on wide screens
+                        if (isWide) {
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 20.dp)
+                                    .clip(RoundedCornerShape(50)),
+                                shape = RoundedCornerShape(50),
+                                color = StudioEmerald,
+                                shadowElevation = 10.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .clickable { showExportDialog = true }
+                                        .padding(horizontal = 28.dp, vertical = 15.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Download,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    Text(
+                                        text = "Apply & Download PDF",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // Desktop/Laptop Collapsible Right Inspector Panel
@@ -355,10 +422,15 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
 
                 // Subtle Desktop Status Bar (word count, page size, font info)
                 if (isWide) {
+                    val liveBytes = remember(document, editorValue.text) {
+                        document?.sourceFilePath?.let { p -> File(p).takeIf { it.exists() }?.length() }
+                            ?: editorValue.text.toByteArray(Charsets.UTF_8).size.toLong()
+                    }
                     EditorStatusBar(
                         text = editorValue.text,
                         formatState = formatState,
-                        hasUnsavedChanges = hasUnsavedChanges
+                        hasUnsavedChanges = hasUnsavedChanges,
+                        sizeLabel = viewModel.formatBytes(liveBytes)
                     )
                 }
             }
@@ -510,10 +582,10 @@ private fun EditorTopBar(
     onSave: () -> Unit,
     onDownloadClick: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.White)
     ) {
         Row(
             modifier = Modifier
@@ -548,7 +620,7 @@ private fun EditorTopBar(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -606,9 +678,8 @@ private fun EditorTopBar(
                 }
 
                 if (isWide) {
-                    // Desktop Zoom Controls
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        color = Color(0xFFF4F7FA),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -634,53 +705,57 @@ private fun EditorTopBar(
                     Icon(
                         Icons.Default.FindReplace,
                         contentDescription = "Find, Replace & AI Tools",
-                        tint = if (showInspector) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (showInspector) StudioEmeraldDark else LightTextPrimary,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
                 if (isWide) {
                     OutlinedButton(
                         onClick = onSave,
-                        modifier = Modifier.testTag("editor_save_button"),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("editor_save_button"),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.2.dp, LightOutline)
                     ) {
-                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp), tint = LightTextPrimary)
                         Spacer(Modifier.width(6.dp))
-                        Text("Save")
+                        Text("Save", color = LightTextPrimary, fontWeight = FontWeight.SemiBold)
                     }
-                    Spacer(Modifier.width(2.dp))
+                    Spacer(Modifier.width(6.dp))
                 } else {
                     IconButton(
                         onClick = onSave,
                         modifier = Modifier.testTag("editor_save_button")
                     ) {
-                        Icon(Icons.Default.Save, contentDescription = "Save document", modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.Save, contentDescription = "Save document", tint = LightTextPrimary, modifier = Modifier.size(22.dp))
                     }
                 }
 
-                // Prominent Emerald Download Action Button
                 Button(
                     onClick = onDownloadClick,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary
+                        containerColor = StudioEmerald,
+                        contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = if (isWide) 16.dp else 10.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = if (isWide) 20.dp else 14.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("editor_download_button")
                 ) {
-                    Icon(Icons.Default.Download, contentDescription = "Download", modifier = Modifier.size(18.dp))
-                    if (isWide) {
-                        Spacer(Modifier.width(6.dp))
-                        Text("Download", fontWeight = FontWeight.Bold)
-                    }
+                    Icon(Icons.Default.Download, contentDescription = "Download", modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(if (isWide) 7.dp else 4.dp))
+                    Text(
+                        text = if (isWide) "Download PDF" else "PDF",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
+        HorizontalDivider(color = LightOutlineSubtle)
     }
 }
 
@@ -821,7 +896,8 @@ private fun ProTextPaperCanvas(
 private fun EditorStatusBar(
     text: String,
     formatState: DocumentFormatState,
-    hasUnsavedChanges: Boolean
+    hasUnsavedChanges: Boolean,
+    sizeLabel: String
 ) {
     val words = RichTextHelper.countWords(text)
     val mins = RichTextHelper.estimateReadingMinutes(text)
@@ -840,6 +916,14 @@ private fun EditorStatusBar(
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("$words words", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("${text.length} chars", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Size: $sizeLabel",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.secondary
+                )
                 Text("${mins} min read", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
