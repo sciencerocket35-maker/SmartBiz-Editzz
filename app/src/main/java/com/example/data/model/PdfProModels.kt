@@ -493,6 +493,52 @@ object PdfProLogic {
         return left to max(0f, right - left)
     }
 
+    private val WIDE_SPACE_REGEX = Regex("[ \\u00A0]{2,}|\\t+")
+
+    /**
+     * Trims leading/trailing whitespace proportionally from a glyph span's bounding box
+     * and splits embedded runs of 2+ consecutive spaces or tabs into separate spans.
+     */
+    internal fun splitSpanByWideSpaces(raw: PdfRawGlyphSpan): List<PdfRawGlyphSpan> {
+        val str = raw.text
+        if (str.isBlank()) return emptyList()
+        val totalLen = max(1, str.length).toFloat()
+        val width0 = max(4f, raw.widthPx)
+
+        val segments = mutableListOf<Triple<Int, Int, String>>()
+        var cursor = 0
+        for (match in WIDE_SPACE_REGEX.findAll(str)) {
+            if (match.range.first > cursor) {
+                segments.add(Triple(cursor, match.range.first, str.substring(cursor, match.range.first)))
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < str.length) {
+            segments.add(Triple(cursor, str.length, str.substring(cursor)))
+        }
+
+        val out = mutableListOf<PdfRawGlyphSpan>()
+        for ((sIdx, eIdx, segText) in segments) {
+            val leadWs = segText.indexOfFirst { !it.isWhitespace() }
+            if (leadWs < 0) continue
+            val trailWs = segText.length - 1 - segText.indexOfLast { !it.isWhitespace() }
+            val trimmed = segText.trim()
+            if (trimmed.isEmpty()) continue
+            val fracStart = (sIdx + leadWs) / totalLen
+            val fracEnd = max(fracStart + 0.001f, (eIdx - trailWs) / totalLen)
+            val spLeft = raw.leftPx + width0 * fracStart
+            val spWidth = max(4f, width0 * (fracEnd - fracStart))
+            out.add(
+                raw.copy(
+                    text = trimmed,
+                    leftPx = spLeft,
+                    widthPx = spWidth
+                )
+            )
+        }
+        return out
+    }
+
     fun groupGlyphsIntoLines(
         spans: List<PdfRawGlyphSpan>,
         pageWidth: Float,
@@ -506,7 +552,7 @@ object PdfProLogic {
         val totalH = max(1f, pageHeight)
         val hasPixels = argbPixels != null && pixWidth > 2 && pixHeight > 2 && argbPixels.size >= pixWidth * pixHeight
         val valid = spans
-            .filter { it.text.isNotBlank() }
+            .flatMap { splitSpanByWideSpaces(it) }
             .sortedWith(compareBy<PdfRawGlyphSpan> { it.baselinePx }.thenBy { it.leftPx })
 
         class BaselineRow(var avgBaseline: Float, var maxH: Float, val items: MutableList<PdfRawGlyphSpan>)
@@ -637,7 +683,12 @@ object PdfProLogic {
                         if (pDiv >= 0) divXNorm = pDiv.toFloat() / pixWidth
                     }
                 }
-                if (divXNorm >= 0f || gap > refH * 2.2f || sizeRatio > 1.45f) {
+                val prevTrimmed = prev.text.trim()
+                val hasSpaceBoundary = gap > refH * 0.08f || prev.text.lastOrNull()?.isWhitespace() == true || sp.text.firstOrNull()?.isWhitespace() == true
+                val colonSplit = prevTrimmed.endsWith(':') && gap > refH * 0.52f
+                val weightSplit = prev.isBold != sp.isBold && hasSpaceBoundary
+                val gapSplit = gap > refH * 1.0f
+                if (divXNorm >= 0f || gapSplit || colonSplit || weightSplit || sizeRatio > 1.45f) {
                     if (divXNorm >= 0f) {
                         curRightDivNorm = max(0f, divXNorm - 0.002f)
                     }

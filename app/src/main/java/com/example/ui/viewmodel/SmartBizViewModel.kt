@@ -783,7 +783,7 @@ class SmartBizViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setZoomPercent(zoom: Int) {
-        _zoomPercent.value = zoom.coerceIn(50, 200)
+        _zoomPercent.value = zoom.coerceIn(50, 250)
     }
 
     fun onEditorValueChange(newValue: TextFieldValue) {

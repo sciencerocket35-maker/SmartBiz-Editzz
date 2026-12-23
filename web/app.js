@@ -125,6 +125,8 @@
   let activeDoc = null;
   let editorMode = 'text';
   let zoomPct = 100;
+  let pdfBaseFrameWidth = 803;
+  let pdfZoomAutoFitted = false;
   let activePdfTool = 'edit_text';
   let pdfDocObj = null;
   let currentPdfDataUrl = null;
@@ -606,6 +608,7 @@
     $('ctrl-page-size').value = doc.pageSize || 'a4';
     applyPageSize(doc.pageSize || 'a4');
     zoomPct = 100;
+    pdfZoomAutoFitted = false;
     applyZoom();
     updateStats();
 
@@ -668,12 +671,41 @@
     updateStats();
   }
 
+  function computeFitZoomPct() {
+    const scroller = document.querySelector('.canvas-scroll');
+    const availW = scroller ? scroller.clientWidth - 24 : window.innerWidth - 24;
+    if (availW <= 120 || !pdfBaseFrameWidth) return 100;
+    const fit = Math.floor((availW / pdfBaseFrameWidth) * 100);
+    return Math.max(45, Math.min(100, fit));
+  }
+
   function applyZoom() {
-    $('zoom-label').textContent = zoomPct + '%';
+    zoomPct = Math.max(45, Math.min(250, Math.round(zoomPct)));
+    const zl = $('zoom-label');
+    if (zl) zl.textContent = zoomPct + '%';
     const scale = zoomPct / 100;
-    paper.style.transform = scale === 1 ? '' : `scale(${scale})`;
-    $('pdf-page-frame').style.transform = scale === 1 ? '' : `scale(${scale})`;
-    $('pdf-page-frame').style.transformOrigin = 'top center';
+    // Rich-text paper uses CSS scale on large screens, responsive fluid width on phones
+    if (window.innerWidth <= 900) {
+      paper.style.transform = '';
+      paper.style.width = scale === 1 ? '100%' : Math.round(Math.max(280, window.innerWidth - 28) * scale) + 'px';
+    } else {
+      paper.style.width = '';
+      paper.style.transform = scale === 1 ? '' : `scale(${scale})`;
+    }
+    // PDF frame uses TRUE layout width so zoomed pages scroll smoothly without left-edge clipping
+    const frame = $('pdf-page-frame');
+    if (frame) {
+      frame.style.transform = '';
+      if (pdfBaseFrameWidth > 0) {
+        frame.style.width = Math.max(200, Math.round(pdfBaseFrameWidth * scale)) + 'px';
+      }
+      // Scale inline text overlay font sizes live without tearing down focus
+      const effScale = 1.35 * scale;
+      frame.querySelectorAll('.pdf-ann-box[data-pt-size]').forEach((box) => {
+        const pt = Number(box.dataset.ptSize) || 12;
+        box.style.fontSize = Math.max(6, pt * effScale) + 'px';
+      });
+    }
   }
 
   function updateStats() {
@@ -699,8 +731,60 @@
 
   $('editor-back').addEventListener('click', () => { saveCurrentDoc(true); openDashboard(); });
   $('btn-save').addEventListener('click', () => saveCurrentDoc(false));
-  $('btn-zoom-in').addEventListener('click', () => { zoomPct = Math.min(180, zoomPct + 15); applyZoom(); });
-  $('btn-zoom-out').addEventListener('click', () => { zoomPct = Math.max(60, zoomPct - 15); applyZoom(); });
+  $('btn-zoom-in').addEventListener('click', () => { zoomPct = Math.min(250, zoomPct + 15); applyZoom(); });
+  $('btn-zoom-out').addEventListener('click', () => { zoomPct = Math.max(45, zoomPct - 15); applyZoom(); });
+  if ($('zoom-label')) {
+    $('zoom-label').title = 'Click to toggle Fit Width / 100%';
+    $('zoom-label').addEventListener('click', () => {
+      const fit = computeFitZoomPct();
+      zoomPct = (Math.abs(zoomPct - 100) < 4 && fit < 98) ? fit : 100;
+      applyZoom();
+    });
+  }
+
+  // Smooth cross-device zoom: two-finger pinch (phone/tablet) + Ctrl/Cmd+wheel (laptop/PC)
+  (function bindCanvasZoomGestures() {
+    const scroller = document.querySelector('.canvas-scroll');
+    if (!scroller) return;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 100;
+    let rafPending = false;
+    const touchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    scroller.addEventListener('wheel', (ev) => {
+      if (!ev.ctrlKey && !ev.metaKey) return;
+      ev.preventDefault();
+      const delta = ev.deltaY < 0 ? 10 : -10;
+      zoomPct = Math.max(45, Math.min(250, zoomPct + delta));
+      if (!rafPending) {
+        rafPending = true;
+        requestAnimationFrame(() => { rafPending = false; applyZoom(); });
+      }
+    }, { passive: false });
+
+    scroller.addEventListener('touchstart', (ev) => {
+      if (ev.touches.length === 2) {
+        pinchStartDist = touchDist(ev.touches[0], ev.touches[1]);
+        pinchStartZoom = zoomPct;
+      }
+    }, { passive: true });
+
+    scroller.addEventListener('touchmove', (ev) => {
+      if (ev.touches.length !== 2 || pinchStartDist <= 10) return;
+      ev.preventDefault();
+      const ratio = touchDist(ev.touches[0], ev.touches[1]) / pinchStartDist;
+      zoomPct = Math.max(45, Math.min(250, Math.round(pinchStartZoom * ratio)));
+      if (!rafPending) {
+        rafPending = true;
+        requestAnimationFrame(() => { rafPending = false; applyZoom(); });
+      }
+    }, { passive: false });
+
+    scroller.addEventListener('touchend', (ev) => {
+      if (ev.touches.length < 2) pinchStartDist = 0;
+    }, { passive: true });
+    scroller.addEventListener('touchcancel', () => { pinchStartDist = 0; }, { passive: true });
+  })();
 
   // Formatting Controls
   function exec(cmd, val = null) {
@@ -1308,6 +1392,13 @@
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport }).promise;
       $('pdf-page-label').textContent = `Page ${pdfPageNum} / ${pdfPagesState.length}`;
+      pdfBaseFrameWidth = canvas.width;
+      if (!pdfZoomAutoFitted) {
+        pdfZoomAutoFitted = true;
+        const fit = computeFitZoomPct();
+        if (fit < 98) zoomPct = fit;
+      }
+      applyZoom();
       await renderPdfTextHitboxes(page, viewport, ctx, lp);
     } else {
       // Blank A4 page
@@ -1318,6 +1409,8 @@
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       $('pdf-text-layer').innerHTML = '';
       $('pdf-page-label').textContent = `Page ${pdfPageNum} / ${pdfPagesState.length} (Blank)`;
+      pdfBaseFrameWidth = canvas.width;
+      applyZoom();
     }
     syncPdfToolLayers();
     renderPdfAnnotations();
@@ -1717,8 +1810,9 @@
             el.classList.add('has-cell-right');
           }
         }
+        el.dataset.ptSize = String(ann.size || 12);
         el.style.color = ann.color || '#111827';
-        el.style.fontSize = Math.max(9, (ann.size || 12) * scaleFactor) + 'px';
+        el.style.fontSize = Math.max(6, (ann.size || 12) * scaleFactor * (zoomPct / 100)) + 'px';
         el.style.fontWeight = ann.bold ? '700' : '400';
         el.style.fontStyle = ann.italic ? 'italic' : 'normal';
         el.style.textDecoration = ann.underline ? 'underline' : 'none';
@@ -1817,7 +1911,7 @@
 
       if (isText && selectedPdfAnnId === ann.id) {
         const bar = document.createElement('div');
-        bar.className = 'pdf-mini-bar' + (ann.y > 0.78 ? ' flip-up' : '');
+        bar.className = 'pdf-mini-bar' + (ann.y > 0.78 ? ' flip-up' : '') + (ann.x > 0.52 ? ' align-right' : '');
         bar.contentEditable = 'false';
         bar.addEventListener('pointerdown', (ev) => ev.stopPropagation());
         bar.addEventListener('click', (ev) => ev.stopPropagation());

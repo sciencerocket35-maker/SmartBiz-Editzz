@@ -15,6 +15,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -112,6 +115,7 @@ fun PdfCanvasEditor(
     activeTool: PdfTool,
     selectedAnnotationId: String?,
     zoomPercent: Int,
+    onZoomChange: (Int) -> Unit = {},
     showPageRail: Boolean,
     drawColorArgb: Long = 0xFF047857L,
     drawStrokeWidth: Float = 3f,
@@ -313,15 +317,37 @@ fun PdfCanvasEditor(
                 }
             }
 
-            // Scrollable Zoomable PDF Page Sheet
+            // Scrollable Zoomable PDF Page Sheet (supports two-finger pinch zoom + single-finger pan)
+            val currentZoom by rememberUpdatedState(zoomPercent)
+            val currentOnZoomChange by rememberUpdatedState(onZoomChange)
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
+                    .imePadding()
+                    .testTag("pdf_pinch_zoom_container")
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var pinchZoom = currentZoom.toFloat()
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressedCount = event.changes.count { it.pressed }
+                                if (pressedCount >= 2) {
+                                    val zoomFactor = event.calculateZoom()
+                                    if (zoomFactor != 1f && zoomFactor.isFinite()) {
+                                        pinchZoom = (pinchZoom * zoomFactor).coerceIn(50f, 250f)
+                                        currentOnZoomChange(pinchZoom.roundToInt())
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
                     .verticalScroll(rememberScrollState(), enabled = !isDrawTool)
                     .horizontalScroll(rememberScrollState(), enabled = !isDrawTool)
-                    .padding(16.dp),
+                    .padding(12.dp),
                 contentAlignment = Alignment.TopCenter
             ) {
                 val bmp = baseBitmap
@@ -633,7 +659,9 @@ fun PdfCanvasEditor(
 
                                     if (isSelected) {
                                         Surface(
-                                            modifier = Modifier.padding(top = 6.dp),
+                                            modifier = Modifier
+                                                .align(if (ann.xFraction > 0.50f) Alignment.End else Alignment.Start)
+                                                .padding(top = 6.dp),
                                             color = Color.White,
                                             shape = RoundedCornerShape(10.dp),
                                             shadowElevation = 6.dp,
@@ -645,6 +673,7 @@ fun PdfCanvasEditor(
                                             ) {
                                                 TextButton(
                                                     onClick = { onEditAnnotation(ann) },
+                                                    modifier = Modifier.heightIn(min = 48.dp),
                                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                                     colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF065F46))
                                                 ) {
@@ -655,6 +684,7 @@ fun PdfCanvasEditor(
                                                 Box(Modifier.width(1.dp).height(20.dp).background(Color(0xFFCBD5E1)))
                                                 TextButton(
                                                     onClick = { onToggleBoldAnnotation(ann.id) },
+                                                    modifier = Modifier.heightIn(min = 48.dp),
                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                                     colors = ButtonDefaults.textButtonColors(
                                                         contentColor = if (ann.isBold) StudioEmerald else Color(0xFF334155)
@@ -664,6 +694,7 @@ fun PdfCanvasEditor(
                                                 }
                                                 TextButton(
                                                     onClick = { onStepSizeAnnotation(ann.id, -1f) },
+                                                    modifier = Modifier.heightIn(min = 48.dp),
                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                                     colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF334155))
                                                 ) {
@@ -671,6 +702,7 @@ fun PdfCanvasEditor(
                                                 }
                                                 TextButton(
                                                     onClick = { onStepSizeAnnotation(ann.id, 1f) },
+                                                    modifier = Modifier.heightIn(min = 48.dp),
                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                                     colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF334155))
                                                 ) {

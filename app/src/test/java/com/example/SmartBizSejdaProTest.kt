@@ -428,4 +428,59 @@ class SmartBizSejdaProTest {
         val sampled = PdfProLogic.sampleMedianBackgroundArgb(pixels, w, h, 0.15f, 0.30f, 0.70f, 0.40f)
         assertEquals(0xFFFFFFFFL, sampled)
     }
+
+    @Test
+    fun groupGlyphsIntoLines_splitsMediumGapAroundOneFontHeight() {
+        val spans = listOf(
+            PdfRawGlyphSpan("Part description :", leftPx = 40f, topPx = 100f, widthPx = 110f, heightPx = 12f, baselinePx = 110f, fontSizePt = 11f),
+            // Gap is 16px = 1.33x font height (previously merged under 2.2x!)
+            PdfRawGlyphSpan("Incremental Encoder.", leftPx = 166f, topPx = 100f, widthPx = 120f, heightPx = 12f, baselinePx = 110f, fontSizePt = 11f)
+        )
+        val lines = PdfProLogic.groupGlyphsIntoLines(spans, pageWidth = 600f, pageHeight = 800f)
+        assertEquals(2, lines.size)
+        assertEquals("Part description :", lines[0].text)
+        assertEquals("Incremental Encoder.", lines[1].text)
+    }
+
+    @Test
+    fun groupGlyphsIntoLines_splitsEmbeddedMultiSpaceOrTabInSingleSpan() {
+        val spans = listOf(
+            PdfRawGlyphSpan("Part description :    Incremental Encoder.", leftPx = 40f, topPx = 100f, widthPx = 260f, heightPx = 12f, baselinePx = 110f, fontSizePt = 11f)
+        )
+        val lines = PdfProLogic.groupGlyphsIntoLines(spans, pageWidth = 600f, pageHeight = 800f)
+        assertEquals(2, lines.size)
+        assertEquals("Part description :", lines[0].text)
+        assertEquals("Incremental Encoder.", lines[1].text)
+        assertTrue(lines[1].xFraction > lines[0].xFraction + lines[0].widthFraction * 0.5f)
+    }
+
+    @Test
+    fun groupGlyphsIntoLines_splitsOnBoldToRegularWeightChange() {
+        val spans = listOf(
+            PdfRawGlyphSpan("Serial No.:", leftPx = 40f, topPx = 120f, widthPx = 62f, heightPx = 12f, baselinePx = 130f, fontSizePt = 11f, isBold = true),
+            PdfRawGlyphSpan("92528902745", leftPx = 108f, topPx = 120f, widthPx = 76f, heightPx = 12f, baselinePx = 130f, fontSizePt = 11f, isBold = false)
+        )
+        val lines = PdfProLogic.groupGlyphsIntoLines(spans, pageWidth = 600f, pageHeight = 800f)
+        assertEquals(2, lines.size)
+        assertEquals("Serial No.:", lines[0].text)
+        assertTrue(lines[0].isBold)
+        assertEquals("92528902745", lines[1].text)
+        assertFalse(lines[1].isBold)
+    }
+
+    @Test
+    fun groupGlyphsIntoLines_splitsAfterColonGapButKeepsCompactDateColon() {
+        val spans = listOf(
+            PdfRawGlyphSpan("Further Serial No.:", leftPx = 40f, topPx = 140f, widthPx = 110f, heightPx = 12f, baselinePx = 150f, fontSizePt = 11f),
+            PdfRawGlyphSpan("No.", leftPx = 158f, topPx = 140f, widthPx = 22f, heightPx = 12f, baselinePx = 150f, fontSizePt = 11f),
+            // Compact colon with zero gap stays together
+            PdfRawGlyphSpan("Date:", leftPx = 40f, topPx = 180f, widthPx = 30f, heightPx = 12f, baselinePx = 190f, fontSizePt = 11f),
+            PdfRawGlyphSpan("18.12.2026", leftPx = 71f, topPx = 180f, widthPx = 60f, heightPx = 12f, baselinePx = 190f, fontSizePt = 11f)
+        )
+        val lines = PdfProLogic.groupGlyphsIntoLines(spans, pageWidth = 600f, pageHeight = 800f)
+        assertEquals(3, lines.size)
+        assertEquals("Further Serial No.:", lines[0].text)
+        assertEquals("No.", lines[1].text)
+        assertEquals("Date:18.12.2026", lines[2].text)
+    }
 }

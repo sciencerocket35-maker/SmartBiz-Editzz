@@ -251,15 +251,85 @@
   }
 
   /**
+   * Strips leading/trailing whitespace proportionally from a span's bounding box and
+   * splits embedded runs of 2+ consecutive spaces or tabs into separate spans so
+   * multi-column text inside a single PDF text run becomes independent boxes.
+   */
+  function _splitSpanByWideSpaces(raw) {
+    const str = String(raw && raw.str || '');
+    if (!str.trim()) return [];
+    const totalLen = Math.max(1, str.length);
+    const left0 = Number(raw.leftPx) || 0;
+    const width0 = Math.max(4, Number(raw.widthPx) || 4);
+    const topPx = Number(raw.topPx) || 0;
+    const heightPx = Math.max(8, Number(raw.heightPx) || 12);
+    const baselinePx = Number(raw.baselinePx) || (topPx + heightPx * 0.8);
+    const ptSize = Math.max(7, Math.min(48, Number(raw.ptSize) || 12));
+    const bold = Boolean(raw.bold);
+    const italic = Boolean(raw.italic);
+    const fontName = raw.fontName || '';
+    const fontFamily = raw.fontFamily || '';
+
+    // Split on 2+ spaces or any tab character
+    const parts = [];
+    const re = /[ \u00A0]{2,}|\t+/g;
+    let cursor = 0;
+    let m;
+    while ((m = re.exec(str)) !== null) {
+      if (m.index > cursor) {
+        parts.push({ start: cursor, end: m.index, text: str.slice(cursor, m.index) });
+      }
+      cursor = m.index + m[0].length;
+    }
+    if (cursor < str.length) {
+      parts.push({ start: cursor, end: str.length, text: str.slice(cursor) });
+    }
+
+    const out = [];
+    for (const seg of parts) {
+      const leadWs = (seg.text.match(/^\s*/) || [''])[0].length;
+      const trailWs = (seg.text.match(/\s*$/) || [''])[0].length;
+      const trimmed = seg.text.trim();
+      if (!trimmed) continue;
+      const tStart = seg.start + leadWs;
+      const tEnd = seg.end - trailWs;
+      const fracStart = tStart / totalLen;
+      const fracEnd = Math.max(fracStart + 0.001, tEnd / totalLen);
+      const spLeft = left0 + width0 * fracStart;
+      const spWidth = Math.max(4, width0 * (fracEnd - fracStart));
+      out.push({
+        str: trimmed,
+        rawStr: seg.text,
+        leftPx: spLeft,
+        topPx,
+        rightPx: spLeft + spWidth,
+        bottomPx: topPx + heightPx,
+        heightPx,
+        baselinePx,
+        ptSize,
+        bold,
+        italic,
+        fontName,
+        fontFamily
+      });
+    }
+    return out;
+  }
+
+  /**
    * Pure PDF text-line grouper.
    * Clusters adjacent pdf.js text spans sharing the same baseline while keeping
-   * multi-column cells separated whenever a vertical divider line appears between
-   * spans OR horizontal gap exceeds ~2.2x font height.
+   * multi-column cells and label/value pairs separated whenever:
+   *  - a vertical divider line appears between spans (vector or pixel),
+   *  - an embedded run of 2+ spaces or a tab splits a single span,
+   *  - horizontal gap exceeds ~1.0x font height (or ~0.52x right after ':'),
+   *  - font weight switches between bold and regular (e.g. "Serial No.:" vs "92528902745"), or
+   *  - font size jumps > 1.45x.
    *
    * @param {Array<{str:string, leftPx:number, topPx:number, widthPx:number, heightPx:number, baselinePx:number, ptSize:number, bold:boolean, italic:boolean, fontName?:string, fontFamily?:string}>} spans
    * @param {number} viewportWidth
    * @param {number} viewportHeight
-   * @param {{rgbaData?:Uint8ClampedArray, width?:number, height?:number}=} pixelOpts
+   * @param {{rgbaData?:Uint8ClampedArray, width?:number, height?:number, vectorRules?:Array}=} pixelOpts
    */
   function groupSpansIntoLines(spans, viewportWidth, viewportHeight, pixelOpts) {
     const wTotal = Math.max(1, Number(viewportWidth) || 1);
@@ -269,23 +339,17 @@
     const pixH = pixelOpts ? Math.floor(Number(pixelOpts.height) || hTotal) : 0;
     const vectorRules = pixelOpts && Array.isArray(pixelOpts.vectorRules) ? pixelOpts.vectorRules : null;
 
-    const valid = (spans || [])
-      .filter((s) => s && typeof s.str === 'string' && s.str.trim().length > 0)
-      .map((s) => ({
-        str: s.str,
-        leftPx: Number(s.leftPx) || 0,
-        topPx: Number(s.topPx) || 0,
-        rightPx: (Number(s.leftPx) || 0) + Math.max(4, Number(s.widthPx) || 4),
-        bottomPx: (Number(s.topPx) || 0) + Math.max(8, Number(s.heightPx) || 12),
-        heightPx: Math.max(8, Number(s.heightPx) || 12),
-        baselinePx: Number(s.baselinePx) || (Number(s.topPx) || 0) + (Number(s.heightPx) || 12) * 0.8,
-        ptSize: Math.max(7, Math.min(48, Number(s.ptSize) || 12)),
-        bold: Boolean(s.bold),
-        italic: Boolean(s.italic),
-        fontName: s.fontName || '',
-        fontFamily: s.fontFamily || ''
-      }))
-      .sort((a, b) => a.baselinePx - b.baselinePx || a.leftPx - b.leftPx);
+    const valid = [];
+    const srcSpans = spans || [];
+    for (let i = 0; i < srcSpans.length; i++) {
+      const s = srcSpans[i];
+      if (!s || typeof s.str !== 'string' || s.str.trim().length === 0) continue;
+      const expanded = _splitSpanByWideSpaces(s);
+      for (let j = 0; j < expanded.length; j++) {
+        valid.push(expanded[j]);
+      }
+    }
+    valid.sort((a, b) => a.baselinePx - b.baselinePx || a.leftPx - b.leftPx);
 
     // First bucket spans by vertical baseline proximity
     const rows = [];
@@ -310,7 +374,7 @@
       }
     }
 
-    // Split each baseline row into column-aware line groups (respecting vector + pixel vertical dividers!)
+    // Split each baseline row into column-aware line groups (respecting dividers, gaps, colon & weight!)
     const lines = [];
     for (const row of rows) {
       row.items.sort((a, b) => a.leftPx - b.leftPx);
@@ -334,6 +398,7 @@
           };
           continue;
         }
+        const prevPart = current.parts[current.parts.length - 1];
         const refH = Math.max(current.heightPx, sp.heightPx);
         const gap = sp.leftPx - current.rightPx;
         const sizeRatio = Math.max(current.ptSize, sp.ptSize) / Math.max(1, Math.min(current.ptSize, sp.ptSize));
@@ -370,7 +435,16 @@
             }
           }
         }
-        const shouldBreak = divXNorm >= 0 || gap > refH * 2.2 || sizeRatio > 1.45;
+
+        const prevTrimmed = prevPart.str.trim();
+        const prevRaw = prevPart.rawStr || prevPart.str;
+        const nextRaw = sp.rawStr || sp.str;
+        const hasSpaceBoundary = gap > refH * 0.08 || /\s$/.test(prevRaw) || /^\s/.test(nextRaw);
+        const colonSplit = prevTrimmed.endsWith(':') && gap > refH * 0.52;
+        const weightSplit = prevPart.bold !== sp.bold && hasSpaceBoundary;
+        const gapSplit = gap > refH * 1.0;
+
+        const shouldBreak = divXNorm >= 0 || gapSplit || colonSplit || weightSplit || sizeRatio > 1.45;
         if (shouldBreak) {
           if (divXNorm >= 0) {
             current.rightDividerNorm = Math.max(0, divXNorm - 1.2 / wTotal);

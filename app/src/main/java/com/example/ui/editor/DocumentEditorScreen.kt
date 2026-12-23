@@ -349,6 +349,7 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                                 activeTool = activePdfTool,
                                 selectedAnnotationId = selectedAnnotationId,
                                 zoomPercent = zoomPercent,
+                                onZoomChange = { viewModel.setZoomPercent(it) },
                                 showPageRail = isWide || showMobilePagesSidebar,
                                 drawColorArgb = drawColorArgb,
                                 drawStrokeWidth = drawStrokeWidth,
@@ -853,11 +854,16 @@ private fun EditorTopBar(
                             IconButton(onClick = { onZoomChange(zoomPercent - 15) }) {
                                 Icon(Icons.Default.ZoomOut, contentDescription = "Zoom out", modifier = Modifier.size(18.dp))
                             }
-                            Text(
-                                text = "$zoomPercent%",
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 2.dp)
-                            )
+                            TextButton(
+                                onClick = { onZoomChange(100) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("zoom_reset_button")
+                            ) {
+                                Text(
+                                    text = "$zoomPercent%",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
                             IconButton(onClick = { onZoomChange(zoomPercent + 15) }) {
                                 Icon(Icons.Default.ZoomIn, contentDescription = "Zoom in", modifier = Modifier.size(18.dp))
                             }
