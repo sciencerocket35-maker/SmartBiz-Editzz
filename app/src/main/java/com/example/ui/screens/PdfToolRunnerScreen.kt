@@ -100,6 +100,8 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
     var result by remember(toolSpec.id) { mutableStateOf<ToolOutputResult?>(null) }
     var compressionPreviews by remember(toolSpec.id) { mutableStateOf<Map<Int, ToolOutputResult>>(emptyMap()) }
     var measuringCompressionLevels by remember(toolSpec.id) { mutableStateOf<Set<Int>>(emptySet()) }
+    var removeWmAfterBmp by remember(toolSpec.id) { mutableStateOf<Bitmap?>(null) }
+    var removeWmStatus by remember(toolSpec.id) { mutableStateOf<String?>(null) }
 
     BackHandler { viewModel.navigateTo(Screen.Dashboard) }
 
@@ -119,6 +121,33 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
             if (res != null) {
                 compressionPreviews = compressionPreviews + (lvl to res)
             }
+        }
+    }
+
+    // Generate live Before/After watermark removal preview automatically
+    val rwmFileKey = if (toolSpec.id == PdfToolId.REMOVE_WATERMARK) pickedPdfs.firstOrNull()?.tempFile?.absolutePath else null
+    LaunchedEffect(toolSpec.id, rwmFileKey, options.removeWmMode, options.removeWmSensitivity, options.removeWmTargetText) {
+        if (toolSpec.id != PdfToolId.REMOVE_WATERMARK || rwmFileKey == null) return@LaunchedEffect
+        val entry = pickedPdfs.firstOrNull() ?: return@LaunchedEffect
+        removeWmAfterBmp = null
+        removeWmStatus = "Analyzing page 1 preview…"
+        kotlinx.coroutines.delay(220)
+        val pair = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.util.PdfWatermarkRemover.renderPreviewAfterBitmap(
+                inputFile = entry.tempFile,
+                pageIndex = 0,
+                mode = options.removeWmMode,
+                sensitivity = options.removeWmSensitivity.toInt(),
+                targetText = options.removeWmTargetText,
+                cacheDir = context.cacheDir
+            )
+        }
+        removeWmAfterBmp = pair.first
+        val total = pair.second.totalRemoved
+        removeWmStatus = if (total > 0) {
+            "Preview ready — cleaned $total watermark item${if (total == 1) "" else "s"} (text & borders preserved)."
+        } else {
+            "Preview ready — no obvious watermarks found. Try Deep Clean (Scans) or higher Strength."
         }
     }
 
@@ -164,13 +193,14 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
                     PdfToolId.ROTATE,
                     PdfToolId.CROP_MARGINS,
                     PdfToolId.FILL_SIGN,
-                    PdfToolId.WATERMARK
+                    PdfToolId.WATERMARK,
+                    PdfToolId.REMOVE_WATERMARK
                 )
                 if (needsThumbnails) {
                     val map = mutableMapOf<Int, Bitmap>()
-                    val maxPages = if (toolSpec.id == PdfToolId.WATERMARK) 1 else count.coerceAtMost(30)
+                    val maxPages = if (toolSpec.id == PdfToolId.WATERMARK || toolSpec.id == PdfToolId.REMOVE_WATERMARK) 1 else count.coerceAtMost(30)
                     val maxW = when (toolSpec.id) {
-                        PdfToolId.CROP_MARGINS, PdfToolId.FILL_SIGN, PdfToolId.WATERMARK -> 720
+                        PdfToolId.CROP_MARGINS, PdfToolId.FILL_SIGN, PdfToolId.WATERMARK, PdfToolId.REMOVE_WATERMARK -> 720
                         PdfToolId.ROTATE -> 280
                         else -> 200
                     }
@@ -338,6 +368,34 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
                             outputBaseName = baseName
                         )
                     )
+                    PdfToolId.REMOVE_WATERMARK -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val src = pickedPdfs.first()
+                        val safeName = baseName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Cleaned" }
+                        val outDir = java.io.File(context.cacheDir, "smartbiz_exports").apply { mkdirs() }
+                        val outFile = java.io.File(outDir, "$safeName.pdf")
+                        val res = com.example.util.PdfWatermarkRemover.removeWatermarks(
+                            inputFile = src.tempFile,
+                            outputFile = outFile,
+                            mode = options.removeWmMode,
+                            sensitivity = options.removeWmSensitivity.toInt(),
+                            targetText = options.removeWmTargetText
+                        )
+                        removeWmStatus = if (res.stats.totalRemoved > 0) {
+                            "Done — cleaned ${res.stats.totalRemoved} watermark item${if (res.stats.totalRemoved == 1) "" else "s"} with 0 errors."
+                        } else {
+                            "No watermarks detected — original file preserved cleanly."
+                        }
+                        val loc = OfflinePdfEngine.saveToDownloads(context, outFile, "application/pdf", "$safeName.pdf")
+                        ToolOutputResult(
+                            file = outFile,
+                            displayName = "$safeName.pdf",
+                            mimeType = "application/pdf",
+                            pageCount = src.pageCount,
+                            inputBytes = src.tempFile.length(),
+                            outputBytes = outFile.length(),
+                            savedLocation = loc
+                        )
+                    }
                     PdfToolId.REDACT -> OfflinePdfEngine.transformPdf(
                         context, pickedPdfs.first().tempFile,
                         opts = PdfTransformOptions(
@@ -698,6 +756,8 @@ fun PdfToolRunnerScreen(viewModel: SmartBizViewModel) {
                         options = options,
                         compressionPreviews = compressionPreviews,
                         measuringCompressionLevels = measuringCompressionLevels,
+                        removeWmAfterBitmap = removeWmAfterBmp,
+                        removeWmStatusText = removeWmStatus,
                         onOptionsChange = { options = it },
                         onPageOrderChange = { pageOrder = it },
                         onToggleDeletePage = { pIdx ->

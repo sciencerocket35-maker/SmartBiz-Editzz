@@ -483,4 +483,32 @@ class SmartBizSejdaProTest {
         assertEquals("No.", lines[1].text)
         assertEquals("Date:18.12.2026", lines[2].text)
     }
+
+    @Test
+    fun cleanWatermarkPixels_liftsFaintGrayAndPaleTintWhilePreservingDarkInkAndVividLogo() {
+        val w = 4
+        val h = 1
+        val faintGray = 0xFFE5E5E5.toInt()
+        val paleTint = 0xFFF2ECEC.toInt()
+        val darkInk = 0xFF111827.toInt()
+        val vividEmerald = 0xFF047857.toInt()
+        val pixels = intArrayOf(faintGray, paleTint, darkInk, vividEmerald)
+
+        val lifted = com.example.util.PdfWatermarkRemover.cleanWatermarkPixels(pixels, w, h, sensitivity = 55)
+
+        assertEquals(2, lifted)
+        assertEquals(0xFFFFFFFF.toInt(), pixels[0]) // faint gray watermark lifted to pure white
+        assertEquals(0xFFFFFFFF.toInt(), pixels[1]) // pale tinted watermark lifted to pure white
+        assertEquals(darkInk, pixels[2])            // crisp dark ink/border preserved
+        assertEquals(vividEmerald, pixels[3])       // vivid colored logo/stamp preserved
+    }
+
+    @Test
+    fun cleanWatermarkPixels_handlesEmptyOrShortBuffersSafely() {
+        val empty = IntArray(0)
+        assertEquals(0, com.example.util.PdfWatermarkRemover.cleanWatermarkPixels(empty, 0, 0, 55))
+        val shortBuf = intArrayOf(0xFFE5E5E5.toInt())
+        assertEquals(0, com.example.util.PdfWatermarkRemover.cleanWatermarkPixels(shortBuf, 4, 4, 55))
+    }
 }
+

@@ -804,9 +804,85 @@
     return [r, g, b];
   }
 
+  const BOLD_NAME_RE = /(?:bold|black|heavy|semibold|semi[-_ ]?bold|demibold|demi|extrabold|extra[-_ ]?bold|ultrabold|xbold|boldmt|bolditalic|boldoblique|(?:^|[-_, +])bd(?:$|[-_, +0-9])|(?:^|[-_, ])w[6-9](?:$|[-_, ])|(?:^|[-_, ])[6-9]00(?:$|[-_, ]))/i;
+  const REGULAR_NAME_RE = /(?:regular|normal|book|light|thin|roman|hairline|extralight|ultralight)/i;
+  const ITALIC_NAME_RE = /(?:italic|oblique|slanted|(?:^|[-_, +])it(?:$|[-_, +0-9]))/i;
+
+  function detectBoldFromFontMeta(fontKey, realFontName, fontFamily, fontWeight, fontFlags) {
+    if (fontFlags && (fontFlags.bold === true || fontFlags.forceBold === true || fontFlags.black === true)) {
+      return true;
+    }
+    const wStr = String(fontWeight || '').trim().toLowerCase();
+    if (wStr === 'bold' || wStr === 'bolder') return true;
+    const wNum = Number(fontWeight);
+    if (Number.isFinite(wNum) && wNum >= 600) return true;
+    const candidates = [realFontName, fontFamily, fontKey];
+    for (let i = 0; i < candidates.length; i++) {
+      const c = String(candidates[i] || '').trim();
+      if (c && BOLD_NAME_RE.test(c)) return true;
+    }
+    return false;
+  }
+
+  function hasExplicitFontWeight(fontKey, realFontName, fontFamily, fontWeight, fontFlags) {
+    if (detectBoldFromFontMeta(fontKey, realFontName, fontFamily, fontWeight, fontFlags)) return true;
+    const wStr = String(fontWeight || '').trim().toLowerCase();
+    if (wStr === 'normal' || wStr === 'regular' || wStr === 'lighter') return true;
+    const wNum = Number(fontWeight);
+    if (Number.isFinite(wNum) && wNum > 0) return true;
+    const candidates = [realFontName, fontFamily, fontKey];
+    for (let i = 0; i < candidates.length; i++) {
+      const c = String(candidates[i] || '').trim();
+      if (c && REGULAR_NAME_RE.test(c)) return true;
+    }
+    return false;
+  }
+
+  function detectItalicFromFontMeta(fontKey, realFontName, fontFamily, fontFlags) {
+    if (fontFlags && fontFlags.italic === true) return true;
+    const candidates = [realFontName, fontFamily, fontKey];
+    for (let i = 0; i < candidates.length; i++) {
+      const c = String(candidates[i] || '').trim();
+      if (c && ITALIC_NAME_RE.test(c)) return true;
+    }
+    return false;
+  }
+
+  function detectBoldFromPixels(rgbaData, width, height, xNorm, yNorm, wNorm, hNorm) {
+    const w = Math.floor(Number(width) || 0);
+    const h = Math.floor(Number(height) || 0);
+    if (!rgbaData || w <= 4 || h <= 4 || rgbaData.length < w * h * 4) return false;
+    const x0 = Math.max(1, Math.floor(xNorm * w));
+    const x1 = Math.min(w - 2, Math.ceil((xNorm + wNorm) * w));
+    const y0 = Math.max(1, Math.floor(yNorm * h));
+    const y1 = Math.min(h - 2, Math.ceil((yNorm + hNorm) * h));
+    if (x1 - x0 < 6 || y1 - y0 < 6) return false;
+    let ink = 0;
+    let thick = 0;
+    let total = 0;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        total++;
+        const lum = _pixelLum(rgbaData, w, h, x, y);
+        if (lum < 0.42) {
+          ink++;
+          const leftLum = _pixelLum(rgbaData, w, h, x - 1, y);
+          const rightLum = _pixelLum(rgbaData, w, h, x + 1, y);
+          if (leftLum < 0.45 && rightLum < 0.45) thick++;
+        }
+      }
+    }
+    if (ink < 18 || total === 0) return false;
+    return (ink / total) >= 0.24 && (thick / ink) >= 0.44;
+  }
+
   const api = {
     resolveFontFamilyKey,
     detectCssFontFamily,
+    detectBoldFromFontMeta,
+    hasExplicitFontWeight,
+    detectItalicFromFontMeta,
+    detectBoldFromPixels,
     findVectorDividerX,
     findVerticalDividerX,
     findCellHorizontalBounds,

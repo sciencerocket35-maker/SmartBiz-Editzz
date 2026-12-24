@@ -70,10 +70,22 @@ import com.example.ui.theme.StudioEmeraldBg
 import com.example.ui.theme.StudioEmeraldDark
 import com.example.ui.viewmodel.Screen
 import com.example.ui.viewmodel.SmartBizViewModel
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import com.example.util.DocumentExportManager
+import com.example.util.PdfWatermarkRemover
 import com.example.util.RichTextHelper
 import com.example.util.RichTextVisualTransformation
+import com.example.util.WatermarkCleanMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -130,6 +142,9 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
     var editingFormField by remember { mutableStateOf<PdfFormFieldOverlay?>(null) }
     var showInspector by remember { mutableStateOf(false) }
     var showMobilePagesSidebar by remember { mutableStateOf(false) }
+    var showCleanWmDialog by remember { mutableStateOf(false) }
+    var wmBackupPath by remember(document?.id) { mutableStateOf<String?>(null) }
+    var pdfReloadNonce by remember(document?.id) { mutableIntStateOf(0) }
     var inspectorTab by remember { mutableIntStateOf(0) } // 0 = Find & Replace, 1 = AI Studio
     var pendingSaveAsFormat by remember { mutableStateOf(ExportFormat.PDF) }
     val isWideState = remember { mutableStateOf(false) }
@@ -272,7 +287,8 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                             drawStrokeWidth = drawStrokeWidth,
                             onDrawColorChange = { viewModel.setPdfDrawColor(it) },
                             onDrawStrokeWidthChange = { viewModel.setPdfDrawStrokeWidth(it) },
-                            onTogglePagesSidebar = { showMobilePagesSidebar = !showMobilePagesSidebar }
+                            onTogglePagesSidebar = { showMobilePagesSidebar = !showMobilePagesSidebar },
+                            onOpenCleanWatermark = if (hasRealPdf) { { showCleanWmDialog = true } } else null
                         )
                         }
                     }
@@ -333,7 +349,9 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                         drawColorArgb = drawColorArgb,
                         drawStrokeWidth = drawStrokeWidth,
                         onDrawColorChange = { viewModel.setPdfDrawColor(it) },
-                        onDrawStrokeWidthChange = { viewModel.setPdfDrawStrokeWidth(it) }
+                        onDrawStrokeWidthChange = { viewModel.setPdfDrawStrokeWidth(it) },
+                        hasRealPdf = hasRealPdf,
+                        onOpenCleanWatermark = if (hasRealPdf) { { showCleanWmDialog = true } } else null
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -342,8 +360,9 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         if (editorMode == EditorMode.PDF_CANVAS && hasRealPdf) {
-                            PdfCanvasEditor(
-                                pdfPath = document?.sourceFilePath.orEmpty(),
+                            key(pdfReloadNonce) {
+                                PdfCanvasEditor(
+                                    pdfPath = document?.sourceFilePath.orEmpty(),
                                 formatState = formatState,
                                 currentPage = currentPdfPage,
                                 activeTool = activePdfTool,
@@ -398,9 +417,10 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
                                         a.copy(fontSizePt = (a.fontSizePt + delta).coerceIn(8f, 48f))
                                     }
                                 },
-                                onMoveRect = { id, dx, dy -> viewModel.moveWhiteoutRect(id, dx, dy) },
-                                onDeleteRect = { viewModel.deleteWhiteoutRect(it) }
-                            )
+                                    onMoveRect = { id, dx, dy -> viewModel.moveWhiteoutRect(id, dx, dy) },
+                                    onDeleteRect = { viewModel.deleteWhiteoutRect(it) }
+                                )
+                            }
                         } else {
                             ProTextPaperCanvas(
                                 editorValue = editorValue,
@@ -725,6 +745,71 @@ fun DocumentEditorScreen(viewModel: SmartBizViewModel) {
             },
             onRunAiAction = { viewModel.performAIAction(it); showInspector = false },
             onDismiss = { showInspector = false }
+        )
+    }
+
+    if (showCleanWmDialog && hasRealPdf) {
+        val srcPath = document?.sourceFilePath.orEmpty()
+        val logicalPages = formatState.logicalPages
+        val origPageIdx = logicalPages.getOrNull(currentPdfPage)?.origPageIndex ?: currentPdfPage
+        CleanWatermarkEditorDialog(
+            pdfFile = File(srcPath),
+            previewPageIndex = origPageIdx,
+            canRestoreOriginal = wmBackupPath?.let { File(it).exists() } == true,
+            onApply = { mode, sensitivity, targetText, onDone ->
+                scope.launch {
+                    val srcFile = File(srcPath)
+                    val resultMsg = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (wmBackupPath == null || !File(wmBackupPath!!).exists()) {
+                                val bak = File(context.cacheDir, ".wm_orig_${document?.id ?: "doc"}.pdf")
+                                srcFile.copyTo(bak, overwrite = true)
+                                wmBackupPath = bak.absolutePath
+                            }
+                            val tmpClean = File(context.cacheDir, ".wm_applied_${System.currentTimeMillis()}.pdf")
+                            val res = PdfWatermarkRemover.removeWatermarks(
+                                inputFile = File(wmBackupPath!!),
+                                outputFile = tmpClean,
+                                mode = mode,
+                                sensitivity = sensitivity,
+                                targetText = targetText
+                            )
+                            tmpClean.copyTo(srcFile, overwrite = true)
+                            tmpClean.delete()
+                            val total = res.stats.totalRemoved
+                            if (total > 0) "Cleaned $total watermark element(s)." else "No matching watermarks found — try Deep Clean or higher strength."
+                        }.getOrElse { err ->
+                            "Could not clean watermarks: ${err.message ?: "unexpected error"}"
+                        }
+                    }
+                    pdfReloadNonce++
+                    onDone()
+                    showCleanWmDialog = false
+                    snackbarHostState.showSnackbar(resultMsg)
+                }
+            },
+            onRestoreOriginal = {
+                scope.launch {
+                    val bakPath = wmBackupPath
+                    if (bakPath != null) {
+                        val restored = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val bak = File(bakPath)
+                                if (bak.exists()) {
+                                    bak.copyTo(File(srcPath), overwrite = true)
+                                    true
+                                } else false
+                            }.getOrDefault(false)
+                        }
+                        if (restored) {
+                            pdfReloadNonce++
+                            showCleanWmDialog = false
+                            snackbarHostState.showSnackbar("Original PDF restored.")
+                        }
+                    }
+                }
+            },
+            onDismiss = { showCleanWmDialog = false }
         )
     }
 }
@@ -1353,6 +1438,233 @@ private fun MobileInspectorHelperDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Done") }
+        }
+    )
+}
+
+@Composable
+private fun CleanWatermarkEditorDialog(
+    pdfFile: File,
+    previewPageIndex: Int,
+    canRestoreOriginal: Boolean,
+    onApply: (WatermarkCleanMode, Int, String, () -> Unit) -> Unit,
+    onRestoreOriginal: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var mode by remember { mutableStateOf(WatermarkCleanMode.AUTO) }
+    var sensitivity by remember { mutableFloatStateOf(55f) }
+    var targetText by remember { mutableStateOf("") }
+    var isBusy by remember { mutableStateOf(false) }
+    var beforeBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var afterBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var statusText by remember { mutableStateOf("Analyzing page…") }
+
+    LaunchedEffect(pdfFile.absolutePath, previewPageIndex) {
+        beforeBmp = withContext(Dispatchers.IO) {
+            runCatching {
+                ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    PdfRenderer(pfd).use { r ->
+                        if (r.pageCount <= 0) return@use null
+                        val safeIdx = previewPageIndex.coerceIn(0, r.pageCount - 1)
+                        r.openPage(safeIdx).use { p ->
+                            val maxW = 520
+                            val aspect = p.height.toFloat() / p.width.coerceAtLeast(1)
+                            val b = Bitmap.createBitmap(maxW, (maxW * aspect).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                            AndroidCanvas(b).drawColor(AndroidColor.WHITE)
+                            p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            b
+                        }
+                    }
+                }
+            }.getOrNull()
+        }
+    }
+
+    LaunchedEffect(pdfFile.absolutePath, previewPageIndex, mode, sensitivity.toInt(), targetText) {
+        kotlinx.coroutines.delay(220)
+        statusText = "Previewing cleanup…"
+        val (bmp, stats) = withContext(Dispatchers.IO) {
+            PdfWatermarkRemover.renderPreviewAfterBitmap(
+                inputFile = pdfFile,
+                pageIndex = previewPageIndex,
+                mode = mode,
+                sensitivity = sensitivity.toInt(),
+                targetText = targetText,
+                cacheDir = context.cacheDir
+            )
+        }
+        afterBmp = bmp
+        statusText = if (stats.totalRemoved > 0) {
+            "Detected ${stats.totalRemoved} item(s): ${stats.annotationsRemoved} annots, ${stats.streamsCleaned} streams, ${stats.xObjectsRemoved} XObjects, ${stats.pagesDeepCleaned} scanned page(s)."
+        } else {
+            "No watermarks detected with current settings. Try Deep Clean or raise strength."
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = StudioEmerald)
+                Text("Remove Watermark", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    WatermarkCleanMode.entries.forEach { m ->
+                        FilterChip(
+                            selected = mode == m,
+                            onClick = { mode = m },
+                            label = { Text(m.label) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Removal Strength", style = MaterialTheme.typography.labelLarge)
+                        Text("${sensitivity.toInt()}%", style = MaterialTheme.typography.labelLarge, color = StudioEmeraldDark)
+                    }
+                    Slider(
+                        value = sensitivity,
+                        onValueChange = { sensitivity = it },
+                        valueRange = 10f..95f,
+                        modifier = Modifier.fillMaxWidth().testTag("clean_wm_strength_slider")
+                    )
+                }
+
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = { targetText = it },
+                    label = { Text("Watermark text filter (optional)") },
+                    placeholder = { Text("e.g. DRAFT, CONFIDENTIAL") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("clean_wm_target_input")
+                )
+
+                Surface(
+                    color = StudioEmeraldBg,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, StudioEmerald.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StudioEmeraldDark,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Before", style = MaterialTheme.typography.labelSmall, color = LightTextSecondary)
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, LightOutlineSubtle),
+                            color = Color.White,
+                            modifier = Modifier.fillMaxWidth().height(150.dp)
+                        ) {
+                            beforeBmp?.let {
+                                Image(
+                                    bitmap = it.asImageBitmap(),
+                                    contentDescription = "Before watermark removal",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize().padding(4.dp)
+                                )
+                            } ?: Box(contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("After", style = MaterialTheme.typography.labelSmall, color = StudioEmeraldDark)
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, StudioEmerald.copy(alpha = 0.5f)),
+                            color = Color.White,
+                            modifier = Modifier.fillMaxWidth().height(150.dp)
+                        ) {
+                            afterBmp?.let {
+                                Image(
+                                    bitmap = it.asImageBitmap(),
+                                    contentDescription = "After watermark removal",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize().padding(4.dp)
+                                )
+                            } ?: Box(contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    isBusy = true
+                    onApply(mode, sensitivity.toInt(), targetText) { isBusy = false }
+                },
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = StudioEmerald, contentColor = Color.White),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("clean_wm_apply_button")
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Cleaning…")
+                } else {
+                    Text("Clean & Apply")
+                }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (canRestoreOriginal) {
+                    TextButton(
+                        onClick = onRestoreOriginal,
+                        enabled = !isBusy,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("clean_wm_restore_button")
+                    ) {
+                        Text("Restore")
+                    }
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = !isBusy,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
         }
     )
 }

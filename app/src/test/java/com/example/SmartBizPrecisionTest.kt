@@ -12,10 +12,10 @@ import org.junit.Test
 class SmartBizPrecisionTest {
 
     @Test
-    fun catalogHasAll28UniqueToolsWithCompleteGuides() {
+    fun catalogHasAll29UniqueToolsWithCompleteGuides() {
         val all = PdfToolsCatalog.all
-        assertEquals("Expected all 28 PDF tools", 28, all.size)
-        assertEquals("Tool IDs must be unique", 28, all.map { it.id }.toSet().size)
+        assertEquals("Expected all 29 PDF tools", 29, all.size)
+        assertEquals("Tool IDs must be unique", 29, all.map { it.id }.toSet().size)
         assertEquals("Catalog must cover every PdfToolId enum value", PdfToolId.entries.toSet(), all.map { it.id }.toSet())
         assertTrue("Shortcuts must be populated", PdfToolsCatalog.shortcuts.isNotEmpty())
 

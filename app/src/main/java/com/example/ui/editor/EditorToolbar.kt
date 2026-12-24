@@ -73,6 +73,7 @@ fun ProFormattingRibbon(
     onDrawColorChange: (Long) -> Unit = {},
     onDrawStrokeWidthChange: (Float) -> Unit = {},
     onTogglePagesSidebar: (() -> Unit)? = null,
+    onOpenCleanWatermark: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val activeFontKey = if (editorMode == EditorMode.PDF_CANVAS && selectedAnnotation != null) {
@@ -201,6 +202,15 @@ fun ProFormattingRibbon(
                                 onClick = { onSelectPdfTool(PdfTool.HIGHLIGHT) },
                                 tag = "pdf_tool_highlight"
                             )
+                            if (onOpenCleanWatermark != null) {
+                                SejdaToolPill(
+                                    label = "Clean WM",
+                                    icon = Icons.Default.AutoFixHigh,
+                                    selected = false,
+                                    onClick = onOpenCleanWatermark,
+                                    tag = "pdf_tool_clean_wm"
+                                )
+                            }
                             RibbonDivider()
                             SejdaToolPill(
                                 label = "Form",

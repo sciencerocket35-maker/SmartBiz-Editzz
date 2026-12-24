@@ -376,6 +376,7 @@
       <button class="pdf-tool" data-pdf-tool="image" type="button">+ Image</button>
       <button class="pdf-tool" data-pdf-tool="whiteout" type="button">Whiteout</button>
       <button class="pdf-tool" data-pdf-tool="highlight" type="button">Highlight</button>
+      <button id="btn-clean-wm" class="pdf-tool" type="button" title="Remove watermarks from this PDF">Clean WM</button>
       <span class="ribbon-sep"></span>
       <button class="pdf-tool" data-pdf-tool="form_text" type="button" title="Insert Fillable Text Field">Form Field</button>
       <button class="pdf-tool" data-pdf-tool="form_checkbox" type="button" title="Insert Checkbox">&#9745; Check</button>
@@ -746,11 +747,57 @@
     </div>
   </div>
 
+  <!-- In-Editor Remove Watermark Modal -->
+  <div id="clean-wm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clean-wm-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <strong id="clean-wm-title">Remove Watermark</strong>
+        <button id="clean-wm-close" class="icon-btn sm" type="button" aria-label="Close">&times;</button>
+      </div>
+      <p class="muted-note">Clean text stamps, angled watermarks, transparent layers, and light scanned watermarks while keeping text &amp; borders crisp.</p>
+      <div class="wm-clean-controls">
+        <label class="field">
+          <span>Cleaning Mode</span>
+          <select id="ed-wm-mode" class="ribbon-select">
+            <option value="auto" selected>Auto Smart Clean (Recommended)</option>
+            <option value="vector">Vector Layers Only (Keep Searchable)</option>
+            <option value="scan_deep">Deep Clean for Scans</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Strength: <b id="ed-wm-sens-val">55%</b></span>
+          <input id="ed-wm-sens" type="range" min="15" max="95" step="5" value="55" />
+        </label>
+        <label class="field">
+          <span>Specific watermark word (optional)</span>
+          <input id="ed-wm-text" type="text" placeholder="e.g. CONFIDENTIAL or DRAFT" />
+        </label>
+      </div>
+      <div id="ed-wm-status" class="wm-clean-status hidden"></div>
+      <div class="wm-clean-compare">
+        <div class="wm-compare-pane">
+          <span class="wm-compare-label">Before</span>
+          <canvas id="ed-wm-before-canvas"></canvas>
+        </div>
+        <div class="wm-compare-pane">
+          <span class="wm-compare-label after">After</span>
+          <canvas id="ed-wm-after-canvas"></canvas>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="clean-wm-revert" class="btn btn-outline hidden" type="button">Restore Original</button>
+        <button id="clean-wm-cancel" class="btn btn-outline" type="button">Cancel</button>
+        <button id="clean-wm-apply" class="btn btn-emerald" type="button">Clean &amp; Apply</button>
+      </div>
+    </div>
+  </div>
+
   <input id="hidden-file-input" type="file" accept=".pdf,.txt,.html,.htm,.md" hidden />
   <div id="toast" class="toast hidden" role="status"></div>
 
   <script src="/web/pdf_pro.js"></script>
   <script src="/web/pdf_stream_suppress.js"></script>
+  <script src="/web/pdf_watermark_remover.js"></script>
   <script src="/web/pdf_editor_ui.js"></script>
   <script src="/web/tool_precision.js"></script>
   <script src="/web/app.js"></script>

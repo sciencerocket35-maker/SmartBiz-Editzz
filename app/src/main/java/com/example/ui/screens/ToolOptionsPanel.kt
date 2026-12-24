@@ -6,9 +6,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,6 +68,9 @@ data class ToolRunnerOptionsState(
     val nUpCount: Int = 2,
     val watermarkText: String = "CONFIDENTIAL",
     val watermarkOpacity: Float = 0.30f,
+    val removeWmMode: com.example.util.WatermarkCleanMode = com.example.util.WatermarkCleanMode.AUTO,
+    val removeWmSensitivity: Float = 55f,
+    val removeWmTargetText: String = "",
     val redactPageIndex: Int = 0,
     val redactXFrac: Float = 0.10f,
     val redactYFrac: Float = 0.22f,
@@ -102,6 +107,8 @@ fun ToolOptionsPanel(
     options: ToolRunnerOptionsState,
     compressionPreviews: Map<Int, com.example.util.ToolOutputResult> = emptyMap(),
     measuringCompressionLevels: Set<Int> = emptySet(),
+    removeWmAfterBitmap: Bitmap? = null,
+    removeWmStatusText: String? = null,
     onOptionsChange: (ToolRunnerOptionsState) -> Unit,
     onPageOrderChange: (List<Int>) -> Unit,
     onToggleDeletePage: (Int) -> Unit,
@@ -512,6 +519,114 @@ fun ToolOptionsPanel(
                         watermarkText = options.watermarkText,
                         opacity = options.watermarkOpacity
                     )
+                }
+
+                PdfToolId.REMOVE_WATERMARK -> {
+                    Text(
+                        text = "Mode",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = LightTextPrimary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        com.example.util.WatermarkCleanMode.entries.forEach { m ->
+                            FilterChip(
+                                selected = options.removeWmMode == m,
+                                onClick = { onOptionsChange(options.copy(removeWmMode = m)) },
+                                label = { Text(m.label, maxLines = 1) },
+                                modifier = Modifier.testTag("rwm_mode_${m.name.lowercase()}")
+                            )
+                        }
+                    }
+                    SliderRow(
+                        label = "Strength: ${options.removeWmSensitivity.roundToInt()}%",
+                        value = options.removeWmSensitivity,
+                        range = 15f..95f,
+                        onValueChange = { onOptionsChange(options.copy(removeWmSensitivity = it)) }
+                    )
+                    OutlinedTextField(
+                        value = options.removeWmTargetText,
+                        onValueChange = { onOptionsChange(options.copy(removeWmTargetText = it)) },
+                        label = { Text("Specific watermark word (optional)") },
+                        placeholder = { Text("e.g. CONFIDENTIAL or DRAFT") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("rwm_target_input"),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    if (!removeWmStatusText.isNullOrBlank()) {
+                        Surface(
+                            color = StudioEmeraldBg,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, StudioEmerald.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = removeWmStatusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = StudioEmeraldDark,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                    val beforeBmp = thumbnails[0]
+                    if (beforeBmp != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("Before", style = MaterialTheme.typography.labelSmall, color = LightTextSecondary)
+                                Spacer(Modifier.height(4.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, LightOutline),
+                                    color = Color.White
+                                ) {
+                                    Image(
+                                        bitmap = beforeBmp.asImageBitmap(),
+                                        contentDescription = "Page before watermark removal",
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("After", style = MaterialTheme.typography.labelSmall, color = StudioEmeraldDark, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(4.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.5.dp, StudioEmerald.copy(alpha = 0.6f)),
+                                    color = Color.White
+                                ) {
+                                    val afterBmp = removeWmAfterBitmap
+                                    if (afterBmp != null) {
+                                        Image(
+                                            bitmap = afterBmp.asImageBitmap(),
+                                            contentDescription = "Page after watermark removal",
+                                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+                                            contentScale = ContentScale.Fit
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().height(160.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 PdfToolId.REDACT -> {

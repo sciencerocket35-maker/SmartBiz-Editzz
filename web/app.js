@@ -1236,6 +1236,33 @@
     const pro = window.SmartBizPdfPro;
     const page = await pdfDocObj.getPage(origPageNum);
     const viewport = page.getViewport({ scale: 1.35 });
+    let opList = null;
+    try {
+      if (typeof page.getOperatorList === 'function') opList = await page.getOperatorList();
+    } catch {}
+    const resolvePdfFontMeta = (fontKey, styleObj) => {
+      let realName = '';
+      let weight = null;
+      let flags = null;
+      try {
+        if (page.commonObjs && typeof page.commonObjs.has === 'function' && page.commonObjs.has(fontKey)) {
+          const fo = page.commonObjs.get(fontKey);
+          if (fo) {
+            realName = String(fo.name || fo.fallbackName || '');
+            if (fo.fontWeight || fo.weight) weight = fo.fontWeight || fo.weight;
+            flags = { bold: Boolean(fo.bold), forceBold: Boolean(fo.forceBold), black: Boolean(fo.black), italic: Boolean(fo.italic) };
+          }
+        }
+      } catch {}
+      const fam = String(styleObj?.fontFamily || '');
+      const bold = pro.detectBoldFromFontMeta
+        ? pro.detectBoldFromFontMeta(fontKey, realName, fam, weight, flags)
+        : /bold|black|heavy|semibold|demi/i.test(realName || fam || fontKey);
+      const italic = pro.detectItalicFromFontMeta
+        ? pro.detectItalicFromFontMeta(fontKey, realName, fam, flags)
+        : /italic|oblique/i.test(realName || fam || fontKey);
+      return { realName, fam, bold, italic };
+    };
     const textContent = await page.getTextContent();
     const spans = [];
     textContent.items.forEach((item) => {
@@ -1243,6 +1270,7 @@
       if (!str.trim()) return;
       const tx = lib.Util.transform(viewport.transform, item.transform);
       const fontHeightPx = Math.max(8, Math.hypot(tx[2], tx[3]) || Math.abs(item.height * viewport.scale) || 12);
+      const fm = resolvePdfFontMeta(item.fontName || '', textContent.styles?.[item.fontName]);
       spans.push({
         str,
         leftPx: tx[4],
@@ -1251,16 +1279,15 @@
         heightPx: Math.max(10, fontHeightPx * 1.18),
         baselinePx: tx[5],
         ptSize: Math.max(7, Math.min(48, fontHeightPx / viewport.scale)),
-        bold: /bold|black|heavy|semibold/i.test(item.fontName || ''),
-        italic: /italic|oblique/i.test(item.fontName || ''),
-        fontName: item.fontName || '',
-        fontFamily: textContent.styles?.[item.fontName]?.fontFamily || ''
+        bold: fm.bold,
+        italic: fm.italic,
+        fontName: fm.realName || item.fontName || '',
+        fontFamily: fm.fam
       });
     });
     let vectorRules = [];
     try {
-      if (window.SmartBizPdfStreamSuppress && typeof page.getOperatorList === 'function') {
-        const opList = await page.getOperatorList();
+      if (opList && window.SmartBizPdfStreamSuppress) {
         vectorRules = window.SmartBizPdfStreamSuppress.extractVerticalRulesFromOperatorList(opList, lib.OPS, viewport.transform, 10);
       }
     } catch {}
@@ -1431,28 +1458,10 @@
     try {
       const lib = window.pdfjsLib;
       const pro = window.SmartBizPdfPro;
-      const textContent = await page.getTextContent();
-      const spans = [];
-      textContent.items.forEach((item) => {
-        const str = String(item.str || '');
-        if (!str.trim()) return;
-        const tx = lib.Util.transform(viewport.transform, item.transform);
-        const fontHeightPx = Math.max(8, Math.hypot(tx[2], tx[3]) || Math.abs(item.height * viewport.scale) || 12);
-        spans.push({
-          str,
-          leftPx: tx[4],
-          topPx: tx[5] - fontHeightPx * 0.88,
-          widthPx: Math.max(6, (item.width || str.length * 5) * viewport.scale),
-          heightPx: Math.max(10, fontHeightPx * 1.18),
-          baselinePx: tx[5],
-          ptSize: Math.max(7, Math.min(48, fontHeightPx / viewport.scale)),
-          bold: /bold|black|heavy|semibold/i.test(item.fontName || ''),
-          italic: /italic|oblique/i.test(item.fontName || ''),
-          fontName: item.fontName || '',
-          fontFamily: textContent.styles?.[item.fontName]?.fontFamily || ''
-        });
-      });
-
+      let opList = null;
+      try {
+        if (typeof page.getOperatorList === 'function') opList = await page.getOperatorList();
+      } catch {}
       const bufW = ctx.canvas.width;
       const bufH = ctx.canvas.height;
       let imgData = null;
@@ -1461,10 +1470,60 @@
       const sampleW = imgData ? imgData.width : bufW;
       const sampleH = imgData ? imgData.height : bufH;
 
+      const textContent = await page.getTextContent();
+      const spans = [];
+      textContent.items.forEach((item) => {
+        const str = String(item.str || '');
+        if (!str.trim()) return;
+        const tx = lib.Util.transform(viewport.transform, item.transform);
+        const fontHeightPx = Math.max(8, Math.hypot(tx[2], tx[3]) || Math.abs(item.height * viewport.scale) || 12);
+        const fontKey = item.fontName || '';
+        const fam = String(textContent.styles?.[fontKey]?.fontFamily || '');
+        let realName = '';
+        let weight = null;
+        let flags = null;
+        try {
+          if (page.commonObjs && typeof page.commonObjs.has === 'function' && page.commonObjs.has(fontKey)) {
+            const fo = page.commonObjs.get(fontKey);
+            if (fo) {
+              realName = String(fo.name || fo.fallbackName || '');
+              if (fo.fontWeight || fo.weight) weight = fo.fontWeight || fo.weight;
+              flags = { bold: Boolean(fo.bold), forceBold: Boolean(fo.forceBold), black: Boolean(fo.black), italic: Boolean(fo.italic) };
+            }
+          }
+        } catch {}
+        const leftPx = tx[4];
+        const topPx = tx[5] - fontHeightPx * 0.88;
+        const widthPx = Math.max(6, (item.width || str.length * 5) * viewport.scale);
+        const heightPx = Math.max(10, fontHeightPx * 1.18);
+        let isBold = pro.detectBoldFromFontMeta
+          ? pro.detectBoldFromFontMeta(fontKey, realName, fam, weight, flags)
+          : /bold|black|heavy|semibold|demi/i.test(realName || fam || fontKey);
+        if (!isBold && rgbaData && pro.hasExplicitFontWeight && pro.detectBoldFromPixels &&
+            !pro.hasExplicitFontWeight(fontKey, realName, fam, weight, flags)) {
+          isBold = pro.detectBoldFromPixels(rgbaData, sampleW, sampleH, leftPx / bufW, topPx / bufH, widthPx / bufW, heightPx / bufH);
+        }
+        const isItalic = pro.detectItalicFromFontMeta
+          ? pro.detectItalicFromFontMeta(fontKey, realName, fam, flags)
+          : /italic|oblique/i.test(realName || fam || fontKey);
+        spans.push({
+          str,
+          leftPx,
+          topPx,
+          widthPx,
+          heightPx,
+          baselinePx: tx[5],
+          ptSize: Math.max(7, Math.min(48, fontHeightPx / viewport.scale)),
+          bold: isBold,
+          italic: isItalic,
+          fontName: realName || fontKey,
+          fontFamily: fam
+        });
+      });
+
       let vectorRules = [];
       try {
-        if (window.SmartBizPdfStreamSuppress && typeof page.getOperatorList === 'function') {
-          const opList = await page.getOperatorList();
+        if (opList && window.SmartBizPdfStreamSuppress) {
           vectorRules = window.SmartBizPdfStreamSuppress.extractVerticalRulesFromOperatorList(opList, lib.OPS, viewport.transform, 10);
         }
       } catch {}
@@ -2148,12 +2207,170 @@
       $('find-panel').classList.remove('hidden');
       $('find-input')?.focus();
     } else if (e.key === 'Escape') {
-      ['modal-download', 'modal-upgrade', 'modal-signature', 'all-tools-overlay'].forEach((id) => {
+      ['modal-download', 'modal-upgrade', 'modal-signature', 'all-tools-overlay', 'clean-wm-modal'].forEach((id) => {
         const el = $(id);
         if (el) el.classList.add('hidden');
       });
     }
   });
+
+  // In-Editor Remove Watermark Modal (with live Before/After preview + Restore Original)
+  (function bindEditorCleanWm() {
+    const btnOpen = $('btn-clean-wm');
+    const modal = $('clean-wm-modal');
+    if (!btnOpen || !modal) return;
+    let wmBackupDataUrl = null;
+    let wmPreviewTimer = null;
+
+    const dataUrlToBytes = (dataUrl) => {
+      const b64 = String(dataUrl || '').split(',')[1] || '';
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    };
+    const bytesToDataUrl = (bytes) => new Promise((resolve) => {
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.readAsDataURL(blob);
+    });
+
+    const loadScriptOnce = (src) => new Promise((resolve, reject) => {
+      const exists = Array.from(document.scripts).find((s) => s.src && s.src.includes(src));
+      if (exists) return resolve();
+      const el = document.createElement('script');
+      el.src = src;
+      el.onload = resolve;
+      el.onerror = () => reject(new Error('Could not load PDF engine.'));
+      document.head.appendChild(el);
+    });
+
+    const ensureEditorPdfLib = async () => {
+      if (!window.PDFLib) await loadScriptOnce('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js');
+      return window.PDFLib;
+    };
+
+    const runModalPreview = async () => {
+      const srcUrl = currentPdfDataUrl || activeDoc?.pdfData;
+      if (!srcUrl || !window.SmartBizWatermarkRemover || !window.pdfjsLib) return;
+      const bCan = $('ed-wm-before-canvas');
+      const aCan = $('ed-wm-after-canvas');
+      const st = $('ed-wm-status');
+      const mode = $('ed-wm-mode')?.value || 'auto';
+      const sensitivity = Number($('ed-wm-sens')?.value ?? 55);
+      const targetText = $('ed-wm-text')?.value || '';
+      try {
+        if (st) { st.textContent = 'Generating live Before / After preview…'; st.classList.remove('hidden'); }
+        const origBytes = dataUrlToBytes(srcUrl);
+        const origDoc = await window.pdfjsLib.getDocument({ data: origBytes.slice() }).promise;
+        const pIdx = Math.max(1, Math.min(origDoc.numPages, currentLogicalPage()?.origPage || 1));
+        const origPage = await origDoc.getPage(pIdx);
+        const vp = origPage.getViewport({ scale: 0.9 });
+        bCan.width = Math.max(1, Math.floor(vp.width));
+        bCan.height = Math.max(1, Math.floor(vp.height));
+        const bCtx = bCan.getContext('2d', { willReadFrequently: true });
+        bCtx.fillStyle = '#FFFFFF';
+        bCtx.fillRect(0, 0, bCan.width, bCan.height);
+        await origPage.render({ canvasContext: bCtx, viewport: vp }).promise;
+
+        const PDFLib = await ensureEditorPdfLib();
+        const res = await window.SmartBizWatermarkRemover.removeWatermarksFromPdfBytes(
+          origBytes,
+          { mode, sensitivity, targetText },
+          { PDFLib, pdfjsLib: window.pdfjsLib }
+        );
+        const cleanDoc = await window.pdfjsLib.getDocument({ data: res.bytes.slice() }).promise;
+        const cleanPage = await cleanDoc.getPage(Math.min(cleanDoc.numPages, pIdx));
+        const cvp = cleanPage.getViewport({ scale: 0.9 });
+        aCan.width = Math.max(1, Math.floor(cvp.width));
+        aCan.height = Math.max(1, Math.floor(cvp.height));
+        const aCtx = aCan.getContext('2d');
+        aCtx.fillStyle = '#FFFFFF';
+        aCtx.fillRect(0, 0, aCan.width, aCan.height);
+        await cleanPage.render({ canvasContext: aCtx, viewport: cvp }).promise;
+
+        if (st) {
+          const s = res.stats;
+          st.textContent = s.totalRemoved > 0
+            ? `Found & cleaned ${s.totalRemoved} watermark item${s.totalRemoved === 1 ? '' : 's'} (text & borders untouched).`
+            : 'No vector watermarks found — try Deep Clean for Scans or higher Strength.';
+          st.classList.remove('hidden');
+        }
+      } catch (err) {
+        if (st) { st.textContent = `Preview note: ${err?.message || 'Ready to clean.'}`; st.classList.remove('hidden'); }
+      }
+    };
+
+    const schedulePreview = () => {
+      clearTimeout(wmPreviewTimer);
+      wmPreviewTimer = setTimeout(runModalPreview, 220);
+    };
+
+    const closeModal = () => modal.classList.add('hidden');
+    btnOpen.addEventListener('click', () => {
+      const srcUrl = currentPdfDataUrl || activeDoc?.pdfData;
+      if (!srcUrl) { toast('Open a PDF first.'); return; }
+      $('clean-wm-revert')?.classList.toggle('hidden', !wmBackupDataUrl);
+      modal.classList.remove('hidden');
+      schedulePreview();
+    });
+    $('clean-wm-close')?.addEventListener('click', closeModal);
+    $('clean-wm-cancel')?.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+    $('ed-wm-mode')?.addEventListener('change', schedulePreview);
+    $('ed-wm-sens')?.addEventListener('input', (e) => {
+      if ($('ed-wm-sens-val')) $('ed-wm-sens-val').textContent = `${e.target.value}%`;
+      schedulePreview();
+    });
+    $('ed-wm-text')?.addEventListener('input', schedulePreview);
+
+    $('clean-wm-revert')?.addEventListener('click', async () => {
+      if (!wmBackupDataUrl) return;
+      currentPdfDataUrl = wmBackupDataUrl;
+      if (activeDoc) { activeDoc.pdfData = wmBackupDataUrl; saveStore(); }
+      wmBackupDataUrl = null;
+      pdfLinesCache = {};
+      await loadPdfPreview(currentPdfDataUrl);
+      closeModal();
+      toast('Original PDF restored.');
+    });
+
+    $('clean-wm-apply')?.addEventListener('click', async () => {
+      const srcUrl = currentPdfDataUrl || activeDoc?.pdfData;
+      if (!srcUrl || !window.SmartBizWatermarkRemover) return;
+      const applyBtn = $('clean-wm-apply');
+      applyBtn.disabled = true;
+      applyBtn.textContent = 'Cleaning…';
+      try {
+        if (!wmBackupDataUrl) wmBackupDataUrl = srcUrl;
+        const origBytes = dataUrlToBytes(srcUrl);
+        const PDFLib = await ensureEditorPdfLib();
+        const mode = $('ed-wm-mode')?.value || 'auto';
+        const sensitivity = Number($('ed-wm-sens')?.value ?? 55);
+        const targetText = $('ed-wm-text')?.value || '';
+        const res = await window.SmartBizWatermarkRemover.removeWatermarksFromPdfBytes(
+          origBytes,
+          { mode, sensitivity, targetText },
+          { PDFLib, pdfjsLib: window.pdfjsLib }
+        );
+        const cleanDataUrl = await bytesToDataUrl(res.bytes);
+        currentPdfDataUrl = cleanDataUrl;
+        if (activeDoc) { activeDoc.pdfData = cleanDataUrl; saveStore(); }
+        pdfLinesCache = {};
+        await loadPdfPreview(currentPdfDataUrl);
+        closeModal();
+        toast(res.stats.totalRemoved > 0
+          ? `Removed ${res.stats.totalRemoved} watermark item${res.stats.totalRemoved === 1 ? '' : 's'} cleanly!`
+          : 'PDF checked — no watermarks needed removal.');
+      } catch (err) {
+        toast(`Clean failed safely: ${err?.message || 'Original kept.'}`);
+      } finally {
+        applyBtn.disabled = false;
+        applyBtn.textContent = 'Clean & Apply';
+      }
+    });
+  })();
 
   window.SmartBizBridge = {
     showView,

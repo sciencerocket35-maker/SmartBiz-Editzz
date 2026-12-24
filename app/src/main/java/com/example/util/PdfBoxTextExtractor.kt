@@ -55,9 +55,13 @@ object PdfBoxTextExtractor {
                 val ch = tp.unicode ?: continue
                 if (ch.isEmpty()) continue
                 val fontName = tp.font?.name?.lowercase().orEmpty()
-                val isBold = fontName.contains("bold") || fontName.contains("black") || fontName.contains("heavy") ||
-                    (tp.font?.fontDescriptor?.fontWeight ?: 400f) >= 600f
-                val isItalic = fontName.contains("italic") || fontName.contains("oblique")
+                val fd = runCatching { tp.font?.fontDescriptor }.getOrNull()
+                val isBold = Regex("(?:bold|black|heavy|semibold|semi[-_ ]?bold|demibold|demi|extrabold|ultrabold|xbold|boldmt|(?:^|[-_, +])bd(?:$|[-_, +0-9])|(?:^|[-_, ])w[6-9](?:$|[-_, ])|(?:^|[-_, ])[6-9]00(?:$|[-_, ]))")
+                    .containsMatchIn(fontName) ||
+                    (fd?.isForceBold == true) ||
+                    ((fd?.fontWeight ?: 400f) >= 600f)
+                val isItalic = fontName.contains("italic") || fontName.contains("oblique") ||
+                    (fd?.isItalic == true)
                 val h = max(1f, tp.heightDir)
                 val w = max(0.5f, tp.widthDirAdj)
                 val top = tp.yDirAdj - h

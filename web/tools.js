@@ -35,6 +35,7 @@
     { id: 'compress', title: 'Compress PDF', cat: 'compress', icon: '⇥', mode: 'single_pdf', desc: 'Shrink PDF file size with live estimate & before/after bar', steps: ['Upload a large PDF file.', 'Pick Light, Balanced, or Maximum and check the live estimate.', 'Inspect the % saved bar, rename if needed, and download.'] },
 
     { id: 'watermark', title: 'Watermark', cat: 'security', icon: '◈', mode: 'single_pdf', desc: 'Stamp angled text watermarks across every page', steps: ['Upload your PDF file.', 'Enter watermark text and adjust opacity.', 'Download the watermarked PDF.'] },
+    { id: 'remove_watermark', title: 'Remove Watermark', cat: 'security', icon: '✧', mode: 'single_pdf', desc: 'Clean text, stamps, transparent layers & light scan watermarks', steps: ['Upload any watermarked PDF file.', 'Review the live Before / After preview and choose cleaning mode.', 'Download the clean PDF without losing crisp text or borders.'] },
     { id: 'redact', title: 'Redact', cat: 'security', icon: '■', mode: 'single_pdf', desc: 'Permanently black out private areas on PDF pages', steps: ['Upload a PDF with sensitive information.', 'Pick the page and position the black redaction block.', 'Download a permanently flattened PDF with underlying text wiped.'] },
     { id: 'flatten', title: 'Flatten', cat: 'security', icon: '▤', mode: 'single_pdf', desc: 'Bake annotations & forms into static print sheets', steps: ['Upload any editable or annotated PDF.', 'Every page is cleanly rasterized into static PDF sheets.', 'Download the locked print-ready PDF.'] },
 
@@ -865,6 +866,33 @@
           <div id="wm-live-text" class="wm-overlay-text">${esc(wmText || 'CONFIDENTIAL')}</div>
         </div>
       </div>`;
+    } else if (id === 'remove_watermark') {
+      html = `<div class="wm-clean-controls">
+        <label class="field"><span>Cleaning Mode</span>
+          <select id="opt-rwm-mode" class="ribbon-select">
+            <option value="auto" selected>Auto Smart Clean (Recommended)</option>
+            <option value="vector">Vector Layers Only (Keep Searchable)</option>
+            <option value="scan_deep">Deep Clean for Scans</option>
+          </select>
+        </label>
+        <label class="field"><span>Strength: <b id="opt-rwm-sens-val">55%</b></span>
+          <input id="opt-rwm-sens" type="range" min="15" max="95" step="5" value="55" />
+        </label>
+        <label class="field"><span>Specific watermark text (optional)</span>
+          <input id="opt-rwm-text" type="text" placeholder="e.g. CONFIDENTIAL" />
+        </label>
+      </div>
+      <div id="opt-rwm-status" class="wm-clean-status hidden"></div>
+      <div class="wm-clean-compare">
+        <div class="wm-compare-pane">
+          <span class="wm-compare-label">Before</span>
+          <canvas id="rwm-before-canvas"></canvas>
+        </div>
+        <div class="wm-compare-pane">
+          <span class="wm-compare-label after">After</span>
+          <canvas id="rwm-after-canvas"></canvas>
+        </div>
+      </div>`;
     } else if (id === 'redact') {
       html = `<p class="muted-note">Target page is permanently flattened into a static image so underlying text cannot be copied.</p>
       <label class="field"><span>Page (1 to ${pageCount})</span><input id="opt-red-p" type="number" min="1" max="${Math.max(1, pageCount)}" value="1" /></label>
@@ -952,6 +980,72 @@
         if ($('opt-wm-op-val')) $('opt-wm-op-val').textContent = `${Math.round(wmOpacity * 100)}%`;
         updateWmPreviewLive();
       });
+    }
+
+    // Remove Watermark live Before/After bindings
+    if ($('opt-rwm-mode')) {
+      let rwmTimer = null;
+      const runRwmPreview = async () => {
+        if (!uploadedFiles.length || !window.SmartBizWatermarkRemover) return;
+        const bCan = $('rwm-before-canvas');
+        const aCan = $('rwm-after-canvas');
+        const st = $('opt-rwm-status');
+        if (!bCan || !aCan) return;
+        const mode = $('opt-rwm-mode').value || 'auto';
+        const sensitivity = Number($('opt-rwm-sens')?.value ?? 55);
+        const targetText = $('opt-rwm-text')?.value || '';
+        try {
+          if (st) { st.textContent = 'Analyzing page 1 preview…'; st.classList.remove('hidden'); }
+          const origBytes = new Uint8Array(await uploadedFiles[0].arrayBuffer());
+          const pdfjsLib = await ensurePdfJs();
+          const origDoc = await pdfjsLib.getDocument({ data: origBytes.slice() }).promise;
+          const origPage = await origDoc.getPage(1);
+          const vp = origPage.getViewport({ scale: 0.9 });
+          bCan.width = Math.max(1, Math.floor(vp.width));
+          bCan.height = Math.max(1, Math.floor(vp.height));
+          const bCtx = bCan.getContext('2d', { willReadFrequently: true });
+          bCtx.fillStyle = '#FFFFFF';
+          bCtx.fillRect(0, 0, bCan.width, bCan.height);
+          await origPage.render({ canvasContext: bCtx, viewport: vp }).promise;
+
+          const PDFLib = await ensurePdfLib();
+          const res = await window.SmartBizWatermarkRemover.removeWatermarksFromPdfBytes(
+            origBytes,
+            { mode, sensitivity, targetText },
+            { PDFLib, pdfjsLib }
+          );
+          const cleanDoc = await pdfjsLib.getDocument({ data: res.bytes.slice() }).promise;
+          const cleanPage = await cleanDoc.getPage(1);
+          const cvp = cleanPage.getViewport({ scale: 0.9 });
+          aCan.width = Math.max(1, Math.floor(cvp.width));
+          aCan.height = Math.max(1, Math.floor(cvp.height));
+          const aCtx = aCan.getContext('2d');
+          aCtx.fillStyle = '#FFFFFF';
+          aCtx.fillRect(0, 0, aCan.width, aCan.height);
+          await cleanPage.render({ canvasContext: aCtx, viewport: cvp }).promise;
+
+          if (st) {
+            const s = res.stats;
+            st.textContent = s.totalRemoved > 0
+              ? `Preview ready — cleaned ${s.totalRemoved} watermark item${s.totalRemoved === 1 ? '' : 's'} (text & borders kept crisp).`
+              : 'Preview ready — no obvious watermarks detected. Try Deep Clean for Scans or higher Strength.';
+            st.classList.remove('hidden');
+          }
+        } catch (err) {
+          if (st) { st.textContent = `Preview note: ${err?.message || 'Ready to clean.'}`; st.classList.remove('hidden'); }
+        }
+      };
+      const scheduleRwmPreview = () => {
+        clearTimeout(rwmTimer);
+        rwmTimer = setTimeout(runRwmPreview, 240);
+      };
+      $('opt-rwm-mode').addEventListener('change', scheduleRwmPreview);
+      $('opt-rwm-sens')?.addEventListener('input', (e) => {
+        if ($('opt-rwm-sens-val')) $('opt-rwm-sens-val').textContent = `${e.target.value}%`;
+        scheduleRwmPreview();
+      });
+      $('opt-rwm-text')?.addEventListener('input', scheduleRwmPreview);
+      scheduleRwmPreview();
     }
 
     // Visual Rotate bindings
@@ -1431,6 +1525,26 @@
           });
         });
         blob = new Blob([await doc.save()], { type: 'application/pdf' });
+      } else if (id === 'remove_watermark') {
+        const PDFLib = await ensurePdfLib();
+        const pdfjsLib = await ensurePdfJs();
+        const origBytes = new Uint8Array(await uploadedFiles[0].arrayBuffer());
+        const mode = $('opt-rwm-mode')?.value || 'auto';
+        const sensitivity = Number($('opt-rwm-sens')?.value ?? 55);
+        const targetText = $('opt-rwm-text')?.value || '';
+        const res = await window.SmartBizWatermarkRemover.removeWatermarksFromPdfBytes(
+          origBytes,
+          { mode, sensitivity, targetText },
+          { PDFLib, pdfjsLib }
+        );
+        blob = new Blob([res.bytes], { type: 'application/pdf' });
+        const st = $('opt-rwm-status');
+        if (st) {
+          st.textContent = res.stats.totalRemoved > 0
+            ? `Done — cleaned ${res.stats.totalRemoved} watermark item${res.stats.totalRemoved === 1 ? '' : 's'} with 0 errors.`
+            : 'No watermarks detected — original file preserved cleanly.';
+          st.classList.remove('hidden');
+        }
       } else if (id === 'header_footer' || id === 'page_numbers' || id === 'bates_numbering') {
         const { PDFDocument, StandardFonts, rgb } = await ensurePdfLib();
         const doc = await PDFDocument.load(await uploadedFiles[0].arrayBuffer(), { ignoreEncryption: true });

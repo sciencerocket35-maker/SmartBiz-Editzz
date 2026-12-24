@@ -42,6 +42,7 @@ enum class PdfToolId {
     DELETE_PAGES,
     COMPRESS,
     WATERMARK,
+    REMOVE_WATERMARK,
     REDACT,
     FLATTEN,
     PDF_TO_JPG,
@@ -242,6 +243,21 @@ object PdfToolsCatalog {
                 "Enter watermark text (e.g. CONFIDENTIAL) and tune opacity & size.",
                 "Download the watermarked PDF."
             )
+        ),
+        PdfToolSpec(
+            id = PdfToolId.REMOVE_WATERMARK,
+            title = "Remove Watermark",
+            shortTitle = "Clean WM",
+            description = "Remove text, stamps, transparent layers & light scan watermarks",
+            category = PdfToolCategory.SECURITY,
+            icon = Icons.Default.AutoFixHigh,
+            inputMode = ToolInputMode.SINGLE_PDF,
+            guideSteps = listOf(
+                "Upload any watermarked PDF file.",
+                "Pick Auto Smart Clean, Vector Layers Only, or Deep Clean for Scans.",
+                "Review the live Before / After preview and download the clean PDF."
+            ),
+            isShortcut = true
         ),
         PdfToolSpec(
             id = PdfToolId.REDACT,
