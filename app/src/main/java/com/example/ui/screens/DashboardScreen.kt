@@ -191,16 +191,21 @@ fun DashboardScreen(viewModel: SmartBizViewModel) {
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            BrandEmblem(size = 38.dp)
+                            BrandEmblem(size = if (isWide) 38.dp else 34.dp)
                             Text(
                                 text = "SmartBiz editz",
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 18.sp,
+                                    fontSize = if (isWide) 18.sp else 16.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = LightTextPrimary
+                                color = LightTextPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             if (isGuestMode) {
                                 Surface(
@@ -208,16 +213,19 @@ fun DashboardScreen(viewModel: SmartBizViewModel) {
                                     shape = RoundedCornerShape(50),
                                     border = BorderStroke(1.dp, StudioEmerald.copy(alpha = 0.35f)),
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(50))
                                         .clickable { showUpgradeDialog = true }
                                         .testTag("guest_mode_badge")
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.guest_mode_label),
+                                        text = if (isWide) stringResource(R.string.guest_mode_label) else "Guest",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                         color = StudioEmeraldDark,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                     )
                                 }
                             }
@@ -227,21 +235,23 @@ fun DashboardScreen(viewModel: SmartBizViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = { showAllToolsMenu = true },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.2.dp, StudioEmerald.copy(alpha = 0.55f)),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = StudioEmeraldBg,
-                                    contentColor = StudioEmeraldDark
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("header_all_tools_button")
-                            ) {
-                                Text("All Tools", fontWeight = FontWeight.Bold)
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                            if (isWide) {
+                                OutlinedButton(
+                                    onClick = { showAllToolsMenu = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.2.dp, StudioEmerald.copy(alpha = 0.55f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = StudioEmeraldBg,
+                                        contentColor = StudioEmeraldDark
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("header_all_tools_button")
+                                ) {
+                                    Text("All Tools", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
                             }
                             if (isWide) {
                                 PdfToolsCatalog.shortcuts.forEach { sc ->
@@ -288,23 +298,37 @@ fun DashboardScreen(viewModel: SmartBizViewModel) {
                                     Text("Upload", fontWeight = FontWeight.Bold)
                                 }
                             }
-                            TextButton(
-                                onClick = { viewModel.signOut() },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.Logout,
-                                    contentDescription = if (isGuestMode) "Exit Guest" else "Sign out",
-                                    modifier = Modifier.size(19.dp),
-                                    tint = LightTextSecondary
-                                )
-                                if (isWide) {
+                            if (isWide) {
+                                TextButton(
+                                    onClick = { viewModel.signOut() },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.Logout,
+                                        contentDescription = if (isGuestMode) "Exit Guest" else "Sign out",
+                                        modifier = Modifier.size(19.dp),
+                                        tint = LightTextSecondary
+                                    )
                                     Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = if (isGuestMode) "Exit Guest" else "Sign out",
                                         color = LightTextSecondary,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = { viewModel.signOut() },
+                                    modifier = Modifier.testTag("header_exit_button")
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.Logout,
+                                        contentDescription = if (isGuestMode) "Exit Guest" else "Sign out",
+                                        modifier = Modifier.size(20.dp),
+                                        tint = LightTextSecondary
                                     )
                                 }
                             }
@@ -329,7 +353,7 @@ fun DashboardScreen(viewModel: SmartBizViewModel) {
                                 selected = true,
                                 onClick = { },
                                 icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                                label = { Text("Upload", fontWeight = FontWeight.SemiBold) },
+                                label = { Text("Home", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) },
                                 colors = NavigationBarItemDefaults.colors(
                                     indicatorColor = StudioEmeraldBg,
                                     selectedIconColor = StudioEmeraldDark,
@@ -342,31 +366,34 @@ fun DashboardScreen(viewModel: SmartBizViewModel) {
                                 selected = false,
                                 onClick = { showAllToolsMenu = true },
                                 icon = { Icon(Icons.Default.Apps, contentDescription = "All PDF Tools") },
-                                label = { Text("Tools", fontWeight = FontWeight.Medium) },
+                                label = { Text("Tools", fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false) },
                                 colors = NavigationBarItemDefaults.colors(
                                     unselectedIconColor = LightTextSecondary,
                                     unselectedTextColor = LightTextSecondary
-                                )
+                                ),
+                                modifier = Modifier.testTag("mobile_nav_tools")
                             )
                             NavigationBarItem(
                                 selected = false,
                                 onClick = { viewModel.openGuide() },
                                 icon = { Icon(Icons.Default.MenuBook, contentDescription = "How-To Guide") },
-                                label = { Text("Guide", fontWeight = FontWeight.Medium) },
+                                label = { Text("Guide", fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false) },
                                 colors = NavigationBarItemDefaults.colors(
                                     unselectedIconColor = LightTextSecondary,
                                     unselectedTextColor = LightTextSecondary
-                                )
+                                ),
+                                modifier = Modifier.testTag("mobile_nav_guide")
                             )
                             NavigationBarItem(
                                 selected = false,
                                 onClick = openPicker,
                                 icon = { Icon(Icons.Default.UploadFile, contentDescription = "Upload PDF") },
-                                label = { Text("Upload", fontWeight = FontWeight.Medium) },
+                                label = { Text("Upload", fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false) },
                                 colors = NavigationBarItemDefaults.colors(
                                     unselectedIconColor = LightTextSecondary,
                                     unselectedTextColor = LightTextSecondary
-                                )
+                                ),
+                                modifier = Modifier.testTag("mobile_nav_upload")
                             )
                         }
                     }
@@ -409,7 +436,151 @@ fun DashboardScreen(viewModel: SmartBizViewModel) {
                     )
                 }
 
-                // Dismissible Guest Upgrade Banner
+                // Hero Headline + Extra-Large High-Contrast Upload Dropzone
+                item {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 840.dp)
+                            .fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Edit PDF & Business Documents",
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontSize = if (isWide) 38.sp else 26.sp,
+                                lineHeight = if (isWide) 44.sp else 32.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = LightTextPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Upload any file to edit text, whiteout, highlight, adjust fonts & colors, and download a crisp PDF.",
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = if (isWide) 16.sp else 14.sp,
+                                lineHeight = 20.sp
+                            ),
+                            color = LightTextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(18.dp))
+
+                        val dashColor = StudioEmerald.copy(alpha = 0.58f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFFF6FCF9))
+                                .drawBehind {
+                                    drawRoundRect(
+                                        color = dashColor,
+                                        cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+                                        style = Stroke(
+                                            width = 1.6.dp.toPx(),
+                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
+                                        )
+                                    )
+                                }
+                                .padding(horizontal = if (isWide) 32.dp else 16.dp, vertical = if (isWide) 34.dp else 22.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                // Primary Upload PDF / File Button
+                                Button(
+                                    onClick = openPicker,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = StudioEmerald,
+                                        contentColor = Color.White
+                                    ),
+                                    elevation = ButtonDefaults.buttonElevation(
+                                        defaultElevation = 3.dp,
+                                        pressedElevation = 1.dp
+                                    ),
+                                    contentPadding = PaddingValues(
+                                        horizontal = if (isWide) 36.dp else 20.dp,
+                                        vertical = 13.dp
+                                    ),
+                                    modifier = Modifier
+                                        .widthIn(min = if (isWide) 340.dp else 250.dp, max = 440.dp)
+                                        .fillMaxWidth(if (isWide) 0.68f else 1f)
+                                        .heightIn(min = 64.dp)
+                                        .testTag("card_import_pdf")
+                                ) {
+                                    Icon(
+                                        Icons.Default.CloudUpload,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(horizontalAlignment = Alignment.Start) {
+                                        Text(
+                                            text = "Upload PDF or File",
+                                            fontSize = if (isWide) 18.sp else 16.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        Text(
+                                            text = "PDF, TXT, or HTML • Stays on device",
+                                            fontSize = 11.5.sp,
+                                            color = Color.White.copy(alpha = 0.92f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                // Secondary Blank Document Button
+                                OutlinedButton(
+                                    onClick = { viewModel.createFromTemplate(DocumentTemplates.all.first()) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.2.dp, LightOutline),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color.White,
+                                        contentColor = LightTextPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .widthIn(min = 220.dp, max = 340.dp)
+                                        .fillMaxWidth(if (isWide) 0.5f else 1f)
+                                        .heightIn(min = 50.dp)
+                                        .testTag("card_new_doc")
+                                ) {
+                                    Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(19.dp), tint = StudioEmeraldDark)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "Create Blank Document",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = LightTextPrimary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+
+                                // Trust Row
+                                Row(
+                                    modifier = Modifier.padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TrustPill(icon = Icons.Default.Lock, text = "Private & local")
+                                    TrustPill(icon = Icons.Default.Verified, text = "No watermarks")
+                                    if (isWide) {
+                                        TrustPill(icon = Icons.Default.Devices, text = "Phone, tablet & PC")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Dismissible Guest Upgrade Banner (calmly below hero)
                 if (isGuestMode && !dismissUpgradeBanner) {
                     item {
                         AnimatedVisibility(
@@ -424,31 +595,35 @@ fun DashboardScreen(viewModel: SmartBizViewModel) {
                                     .testTag("guest_upgrade_banner"),
                                 shape = RoundedCornerShape(12.dp),
                                 color = StudioEmeraldBg,
-                                border = BorderStroke(1.2.dp, StudioEmerald.copy(alpha = 0.35f))
+                                border = BorderStroke(1.dp, StudioEmerald.copy(alpha = 0.28f))
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.VerifiedUser,
                                         contentDescription = null,
                                         tint = StudioEmeraldDark,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = stringResource(R.string.guest_upgrade_title),
                                             style = MaterialTheme.typography.titleSmall,
-                                            color = LightTextPrimary
+                                            color = LightTextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = stringResource(R.string.guest_upgrade_subtitle),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = LightTextSecondary
+                                            color = LightTextSecondary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Button(
@@ -458,12 +633,17 @@ fun DashboardScreen(viewModel: SmartBizViewModel) {
                                             contentColor = Color.White
                                         ),
                                         shape = RoundedCornerShape(9.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
                                             .testTag("guest_upgrade_button")
                                     ) {
-                                        Text(stringResource(R.string.action_upgrade_account), fontWeight = FontWeight.Bold)
+                                        Text(
+                                            stringResource(R.string.action_upgrade_account),
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
                                     }
                                     IconButton(
                                         onClick = { dismissUpgradeBanner = true },
@@ -472,147 +652,9 @@ fun DashboardScreen(viewModel: SmartBizViewModel) {
                                         Icon(
                                             Icons.Default.Close,
                                             contentDescription = "Dismiss upgrade banner",
-                                            modifier = Modifier.size(20.dp),
+                                            modifier = Modifier.size(19.dp),
                                             tint = LightTextSecondary
                                         )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Hero Headline + Extra-Large High-Contrast Upload Dropzone
-                item {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 840.dp)
-                            .fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "Edit PDF & Business Documents",
-                            style = MaterialTheme.typography.displayMedium.copy(
-                                fontSize = if (isWide) 38.sp else 27.sp,
-                                lineHeight = if (isWide) 44.sp else 34.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = LightTextPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Upload any file to edit text, whiteout, highlight, adjust fonts & colors, and download a crisp PDF.",
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = if (isWide) 16.sp else 14.5.sp,
-                                lineHeight = 22.sp
-                            ),
-                            color = LightTextSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(22.dp))
-
-                        val dashColor = StudioEmerald.copy(alpha = 0.65f)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0xFFF6FCF9))
-                                .drawBehind {
-                                    drawRoundRect(
-                                        color = dashColor,
-                                        cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
-                                        style = Stroke(
-                                            width = 2.dp.toPx(),
-                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
-                                        )
-                                    )
-                                }
-                                .padding(horizontal = if (isWide) 32.dp else 18.dp, vertical = if (isWide) 36.dp else 26.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                // EXTRA-LARGE Primary Upload PDF / File Button
-                                Button(
-                                    onClick = openPicker,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = StudioEmerald,
-                                        contentColor = Color.White
-                                    ),
-                                    elevation = ButtonDefaults.buttonElevation(
-                                        defaultElevation = 4.dp,
-                                        pressedElevation = 1.dp
-                                    ),
-                                    contentPadding = PaddingValues(
-                                        horizontal = if (isWide) 40.dp else 24.dp,
-                                        vertical = 14.dp
-                                    ),
-                                    modifier = Modifier
-                                        .widthIn(min = if (isWide) 340.dp else 260.dp, max = 440.dp)
-                                        .fillMaxWidth(if (isWide) 0.68f else 1f)
-                                        .heightIn(min = 66.dp)
-                                        .testTag("card_import_pdf")
-                                ) {
-                                    Icon(
-                                        Icons.Default.CloudUpload,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(horizontalAlignment = Alignment.Start) {
-                                        Text(
-                                            text = "Upload PDF or File",
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            text = "PDF, TXT, or HTML • Stays on device",
-                                            fontSize = 12.sp,
-                                            color = Color.White.copy(alpha = 0.92f)
-                                        )
-                                    }
-                                }
-
-                                // Large Secondary Blank Document Button
-                                OutlinedButton(
-                                    onClick = { viewModel.createFromTemplate(DocumentTemplates.all.first()) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.5.dp, LightOutline),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color.White,
-                                        contentColor = LightTextPrimary
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-                                    modifier = Modifier
-                                        .widthIn(min = 240.dp, max = 340.dp)
-                                        .fillMaxWidth(if (isWide) 0.5f else 0.92f)
-                                        .heightIn(min = 54.dp)
-                                        .testTag("card_new_doc")
-                                ) {
-                                    Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(20.dp), tint = StudioEmeraldDark)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "Create Blank Document",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = LightTextPrimary
-                                    )
-                                }
-
-                                // High-contrast Trust Row
-                                Row(
-                                    modifier = Modifier.padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TrustPill(icon = Icons.Default.Lock, text = "Private & local")
-                                    TrustPill(icon = Icons.Default.Verified, text = "No watermarks")
-                                    if (isWide) {
-                                        TrustPill(icon = Icons.Default.Devices, text = "Phone, tablet & PC")
                                     }
                                 }
                             }

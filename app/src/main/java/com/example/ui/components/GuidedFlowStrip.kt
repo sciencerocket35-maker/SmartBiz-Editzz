@@ -52,108 +52,113 @@ fun GuidedFlowStrip(
         border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
         shape = RoundedCornerShape(12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StudioFlowStep.entries.forEachIndexed { index, step ->
-                val isCompleted = step.number < activeStep.number
-                val isActive = step == activeStep
-                val canClick = onStepClick != null && (step.number <= activeStep.number || isActive || step == StudioFlowStep.DOWNLOAD)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val isNarrow = maxWidth < 380.dp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isNarrow) 5.dp else 8.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StudioFlowStep.entries.forEachIndexed { index, step ->
+                    val isCompleted = step.number < activeStep.number
+                    val isActive = step == activeStep
+                    val canClick = onStepClick != null && (step.number <= activeStep.number || isActive || step == StudioFlowStep.DOWNLOAD)
 
-                val pillBg by animateColorAsState(
-                    targetValue = when {
-                        isActive -> StudioEmerald
-                        isCompleted -> StudioEmeraldBg
-                        else -> Color.Transparent
-                    },
-                    animationSpec = tween(220),
-                    label = "stepPillBg"
-                )
-                val badgeBg by animateColorAsState(
-                    targetValue = when {
-                        isActive -> Color.White
-                        isCompleted -> StudioEmerald
-                        else -> Color(0xFFE2E8F0)
-                    },
-                    animationSpec = tween(220),
-                    label = "stepBadgeBg"
-                )
-                val labelColor by animateColorAsState(
-                    targetValue = when {
-                        isActive -> Color.White
-                        isCompleted -> StudioEmeraldDark
-                        else -> LightTextMuted
-                    },
-                    animationSpec = tween(220),
-                    label = "stepLabelColor"
-                )
+                    val pillBg by animateColorAsState(
+                        targetValue = when {
+                            isActive -> StudioEmerald
+                            isCompleted -> StudioEmeraldBg
+                            else -> Color.Transparent
+                        },
+                        animationSpec = tween(220),
+                        label = "stepPillBg"
+                    )
+                    val badgeBg by animateColorAsState(
+                        targetValue = when {
+                            isActive -> Color.White
+                            isCompleted -> StudioEmerald
+                            else -> Color(0xFFE2E8F0)
+                        },
+                        animationSpec = tween(220),
+                        label = "stepBadgeBg"
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = when {
+                            isActive -> Color.White
+                            isCompleted -> StudioEmeraldDark
+                            else -> LightTextMuted
+                        },
+                        animationSpec = tween(220),
+                        label = "stepLabelColor"
+                    )
 
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(pillBg)
-                        .then(
-                            if (canClick && onStepClick != null) {
-                                Modifier.clickable { onStepClick(step) }
-                            } else Modifier
-                        )
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .testTag("flow_step_${step.label.lowercase()}"),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(badgeBg),
-                        contentAlignment = Alignment.Center
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(pillBg)
+                            .then(
+                                if (canClick && onStepClick != null) {
+                                    Modifier.clickable { onStepClick(step) }
+                                } else Modifier
+                            )
+                            .padding(horizontal = if (isNarrow) 4.dp else 8.dp, vertical = 6.dp)
+                            .testTag("flow_step_${step.label.lowercase()}"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isCompleted) {
-                            Icon(
-                                Icons.Default.Check,
-                                contentDescription = "Completed",
-                                tint = Color.White,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        } else {
-                            Text(
-                                text = step.number.toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = if (isActive) StudioEmerald else LightTextPrimary
-                            )
+                        Box(
+                            modifier = Modifier
+                                .size(if (isNarrow) 20.dp else 22.dp)
+                                .clip(CircleShape)
+                                .background(badgeBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isCompleted) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = "Completed",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = step.number.toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (isActive) StudioEmerald else LightTextPrimary
+                                )
+                            }
                         }
+                        Spacer(Modifier.width(if (isNarrow) 5.dp else 7.dp))
+                        Text(
+                            text = step.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = if (isNarrow) 12.sp else 13.sp,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
+                            ),
+                            color = labelColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
                     }
-                    Spacer(Modifier.width(7.dp))
-                    Text(
-                        text = step.label,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 13.sp,
-                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
-                        ),
-                        color = labelColor,
-                        maxLines = 1
-                    )
-                }
 
-                if (index < StudioFlowStep.entries.lastIndex) {
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = LightOutline,
-                        modifier = Modifier
-                            .padding(horizontal = 2.dp)
-                            .size(18.dp)
-                    )
+                    if (index < StudioFlowStep.entries.lastIndex) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = LightOutline,
+                            modifier = Modifier
+                                .padding(horizontal = if (isNarrow) 0.dp else 2.dp)
+                                .size(if (isNarrow) 15.dp else 18.dp)
+                        )
+                    }
                 }
             }
         }

@@ -98,41 +98,56 @@ fun AllToolsMegaMenuDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                            .padding(horizontal = if (isWide) 20.dp else 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "All PDF Tools (${PdfToolsCatalog.all.size})",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = LightTextPrimary
+                                style = if (isWide) {
+                                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                                } else {
+                                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                },
+                                color = LightTextPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Every tool runs 100% locally & offline on your device",
+                                text = if (isWide) "Every tool runs 100% locally & offline on your device" else "100% local & offline",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LightTextMuted
+                                color = LightTextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        if (isWide) {
-                            OutlinedButton(
-                                onClick = {
-                                    onDismiss()
-                                    onOpenGuide()
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.2.dp, StudioEmerald.copy(alpha = 0.5f)),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = StudioEmeraldBg,
-                                    contentColor = StudioEmeraldDark
-                                ),
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("How-To Guide", fontWeight = FontWeight.Bold)
-                            }
+                        OutlinedButton(
+                            onClick = {
+                                onDismiss()
+                                onOpenGuide()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.2.dp, StudioEmerald.copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = StudioEmeraldBg,
+                                contentColor = StudioEmeraldDark
+                            ),
+                            contentPadding = PaddingValues(horizontal = if (isWide) 14.dp else 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("mega_menu_guide_button")
+                        ) {
+                            Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (isWide) "How-To Guide" else "Guide",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
 
                         IconButton(

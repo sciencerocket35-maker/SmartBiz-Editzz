@@ -152,11 +152,24 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
   }
 
+  function syncMobileNav(viewId) {
+    const nav = $('mobile-bottom-nav');
+    if (!nav) return;
+    const showNav = viewId === 'view-dashboard' || viewId === 'view-tool-runner' || viewId === 'view-guide';
+    nav.classList.toggle('hidden', !showNav);
+    if (!showNav) return;
+    const activeTab = viewId === 'view-guide' ? 'guide' : (viewId === 'view-tool-runner' ? 'tools' : 'home');
+    nav.querySelectorAll('.mnav-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mnav === activeTab);
+    });
+  }
+
   function showView(viewId) {
     ['view-auth', 'view-dashboard', 'view-editor', 'view-tool-runner', 'view-guide'].forEach((id) => {
       const node = $(id);
       if (node) node.classList.toggle('hidden', id !== viewId);
     });
+    syncMobileNav(viewId);
   }
 
   function formatDate(ts) {
@@ -2084,6 +2097,32 @@
       if (step === 'edit') $('hero-new-doc').click();
       else $('hero-import-pdf').click();
     });
+  });
+
+  // Mobile Bottom Navigation Bar
+  const mnavHome = $('mnav-home');
+  const mnavTools = $('mnav-tools');
+  const mnavGuide = $('mnav-guide');
+  const mnavUpload = $('mnav-upload');
+  if (mnavHome) mnavHome.addEventListener('click', () => {
+    const overlay = $('all-tools-overlay');
+    if (overlay) overlay.classList.add('hidden');
+    openDashboard();
+  });
+  if (mnavTools) mnavTools.addEventListener('click', () => {
+    const btn = $('btn-all-tools');
+    if (btn) btn.click();
+  });
+  if (mnavGuide) mnavGuide.addEventListener('click', () => {
+    const overlay = $('all-tools-overlay');
+    if (overlay) overlay.classList.add('hidden');
+    const btn = $('btn-open-guide');
+    if (btn) btn.click();
+  });
+  if (mnavUpload) mnavUpload.addEventListener('click', () => {
+    const overlay = $('all-tools-overlay');
+    if (overlay) overlay.classList.add('hidden');
+    triggerImport();
   });
 
   document.querySelectorAll('#editor-flow-strip [data-flow-step]').forEach((btn) => {
